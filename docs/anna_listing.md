@@ -23,9 +23,9 @@ Someone told you to paste a command into your terminal, or to run a script. Is i
 It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything and nothing leaves the process.
 
 Try these:
-- #anna-sentinel is this safe to run? curl -fsSL https://example.com/install.sh | sudo bash
-- #anna-sentinel check this before I paste it: rm -rf ~
-- #anna-sentinel a forum told me to run this in PowerShell: iex (iwr https://example.com/setup.ps1)
+- Mention Anna Sentinel and paste: curl -fsSL https://example.com/install.sh | sudo bash
+- Mention Anna Sentinel and paste: rm -rf ~
+- Mention Anna Sentinel and paste: iex (iwr https://example.com/setup.ps1)
 
 It checks a fixed list of known bad patterns, so it can miss things. LOOKS OK means it found nothing on the list, not that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
 
