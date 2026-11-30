@@ -350,12 +350,23 @@ _QUALIFIED = re.compile(
     re.IGNORECASE,
 )
 _REDEFINE = re.compile(
-    r"(?:^|[;&|(\s])(?:alias|Set-Alias|New-Alias|sal|function|Set-Item\s+alias:)\s+\S"
+    r"(?:^|[;&|(\s])(?:alias|Set-Alias|New-Alias|sal|function|Set-Item\s+(?:alias|function):)\s+\S"
     r"|\b[A-Za-z_]\w*\s*\(\)\s*\{|(?<![\w])(?:export\s+|declare\s+-x\s+|setx\s+)?PATH\+?=|\$env:Path\s*[+.]?=|\$PATH\s*=|Set-Item\s+Env:Path|\bhash\s+-p\b|\bBASH_ENV\s*=|\bENV\s*=\s*\S",
     re.IGNORECASE,
 )
 _INSECURE = re.compile(
-    r"(?-i:\s-[A-Za-z]*k[A-Za-z]*\b)|--insecure\b|--no-check-certificate|-SkipCertificateCheck|--default-host\b|--no-verify|--proxy-insecure|--ssl-no-revoke|--connect-to\b|--resolve\b|--proxy\b",
+    r"(?-i:\s-[A-Za-z]*k[A-Za-z]*\b)|--insecure\b|--no-check-certificate|-SkipCertificateCheck|--default-host\b|--no-verify|--proxy-insecure|--ssl-no-revoke|--connect-to\b|--resolve\b|--proxy\b"
+    r"|ServerCertificateValidationCallback|ICertificatePolicy|\bTrustAll\w*|CertificatePolicy|--cacert\b|--capath\b|--cert-status|--pinnedpubkey"
+    r"|\b(?:CURL_CA_BUNDLE|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|NODE_EXTRA_CA_CERTS|GIT_SSL_\w+)\s*="
+    r"|-H\s*[\"']?Host:|--header[= ]\s*[\"']?Host:|-Headers\b[^\n]*\bHost\b|--proto\s*[\"']?=?\s*http\b(?!s)|--proto-redir\b",
+    re.IGNORECASE,
+)
+_SPOOF_EXTRA = re.compile(
+    r"\|\s*(?:tee|sed|cat|awk|tr|perl|base64|rev|openssl|xargs)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b"
+    r"|\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b[^\n]*?(?:&&|;|\|\|)\s*(?:curl|wget|irm|iwr|iex|(?:ba)?sh|\$\()"
+    r"|\|\s*(?:iex|Invoke-Expression)\b[^\n]*?(?:&&|;)\s*(?:curl|wget|irm|iwr|iex|Invoke-)"
+    r"|\bsh\s+-s\s+--\s+[\"']?(?:\$\(|`)|Set-Item\s+(?:function|variable|env):",
+    re.IGNORECASE,
 )
 _HOST_ENV = re.compile(r"\b[A-Z][A-Z0-9_]*_(?:URL|HOST|SERVER|MIRROR|REMOTE|REGISTRY|DIST\w*)\s*=\s*\S", re.IGNORECASE)
 _RUN_STAGE = re.compile(
@@ -372,7 +383,7 @@ def official_spoofed(text: str) -> bool:
         d = m.group(1)
         if d.lower() not in _STD_DIRS and not re.fullmatch(r"[A-Za-z]:\\Windows\\System32\\(?:WindowsPowerShell\\v1\.0\\)?", d, re.IGNORECASE):
             return True
-    if _REDEFINE.search(text) or _INSECURE.search(text) or _HOST_ENV.search(text):
+    if _REDEFINE.search(text) or _INSECURE.search(text) or _HOST_ENV.search(text) or _SPOOF_EXTRA.search(text):
         return True
     fetched = set(re.findall(r"(?:\s-[oO]\s*|--output(?:-document)?[= ]\s*|>\s*)([\w./~-]+)", text))
     fetched_names = {f.split("/")[-1] for f in fetched}

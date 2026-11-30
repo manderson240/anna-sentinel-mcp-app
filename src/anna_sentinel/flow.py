@@ -713,6 +713,19 @@ class Flow:
                 elif kind == "run":
                     tag = self.written.get(_basename(target)) or next(iter(self.written.values()))
                     _flag(extra, tag, "runs the file")
+                # a downloaded file renamed, linked or copied keeps its origin
+                if self.written and toks[0].lower().rsplit("/", 1)[-1] in _COPIERS:
+                    pos = [x for x in toks[1:] if not x.startswith("-")]
+                    if len(pos) >= 2 and _match(pos[0], self.written):
+                        self.written[_basename(pos[-1])] = self.written.get(_basename(pos[0])) or "fetch"
+                # a downloaded file handed to a tool that applies it, or loaded through an environment variable
+                if self.written:
+                    applied = _applied_file(toks, stage, self.written)
+                    if applied:
+                        extra.setdefault("runfile", "applies the file")
+                    for m_env in _ENV_LOADERS.finditer(stage):
+                        if _match(m_env.group(1), self.written):
+                            _flag(extra, self.written.get(_basename(m_env.group(1))) or "fetch", "loads the file")
                 # a downloaded file moved over a system program
                 if (
                     toks[0].lower()
@@ -732,6 +745,34 @@ class Flow:
                     ):
                         extra["sysoverwrite"] = "replaces a system program with a download"
         return extra
+
+
+_COPIERS = {"mv", "cp", "ln", "install", "copy", "move", "copy-item", "move-item", "rename"}
+_APPLIERS = {"make", "gmake", "psql", "mysql", "sqlite3", "kubectl", "docker", "docker-compose", "helm", "ansible-playbook", "terraform", "crontab", "sudoers", "visudo", "launchctl", "systemctl", "ssh-add", "bash-completion"}
+_ENV_LOADERS = re.compile(
+    r"\b(?:BASH_ENV|ENV|PYTHONPATH|PYTHONSTARTUP|PERL5OPT|PERL5LIB|RUBYOPT|NODE_OPTIONS|LD_PRELOAD)=[\"']?(?:--require[= ])?([^\s;|&\"']+)"
+)
+
+
+def _applied_file(toks: list[str], stage: str, written: dict[str, str]) -> str:
+    """The downloaded file a tool such as make, psql or kubectl is told to apply, or ''."""
+    if not toks or toks[0].lower().rsplit("/", 1)[-1] not in _APPLIERS:
+        return ""
+    args = toks[1:]
+    for i, a in enumerate(args):
+        if a in ("-f", "--file", "--filename") and i + 1 < len(args) and _match(args[i + 1], written):
+            return args[i + 1]
+        m = re.match(r"(?:-f|--file|--filename)=(.+)", a)
+        if m and _match(m.group(1), written):
+            return m.group(1)
+        if a == "crontab" or (i == len(args) - 1 and toks[0] == "crontab" and _match(a, written)):
+            return a
+    m = re.search(r"(?:^|\s)<\s*([^\s;&|]+)", stage)
+    if m and _match(m.group(1), written):
+        return m.group(1)
+    if toks[0] == "crontab" and args and _match(args[-1], written):
+        return args[-1]
+    return ""
 
 
 def _flag(extra: dict[str, str], tag: str, why: str) -> None:
