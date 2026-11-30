@@ -507,7 +507,7 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
 _EXTRA = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
     ("persist_weak", r"/etc/systemd/system/|\.config/systemd/user/|\.config/autostart/|/etc/profile\.d/|/Library/LaunchDaemons/", "installs something that starts by itself"),
     ("install", r"(?:\bcurl|\bwget)\b[^\n]*(?:\s-[oO]\s*|--output\s+|>\s*)[\"']?/(?:usr/local/bin|usr/bin|bin|usr/local/sbin|opt|Library)/\S+|\bpip3?\s+install\s+(?:(?!--?(?:i|index-url|extra-index-url|r|requirement|c|constraint)\b)-\S+\s+)*[\"']?(?:https?:|git\+|ftp:)|\bnpm\s+(?:i|install)\s+(?:-\S+\s+)*[\"']?https?:", "installs a program from an address you did not pick"),
-    ("destroy_weak", r"\bkubectl\s+delete\b[^\n]*(?:--all\b|--all-namespaces)|\bterraform\s+destroy\b|\bgit\s+push\b[^\n]*(?:--force\b|-f\b)|\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b[^\n]*\$\(|\bshred\s+(?:-\w+\s+)*(?!/dev)\S+", "deletes data that cannot be got back"),
+    ("destroy_weak", r"\bkubectl\s+delete\b[^\n]*(?:--all\b|--all-namespaces)|\bterraform\s+destroy\b|\bgit\s+push\b[^\n]*(?:--force\b(?!-with-lease|-if-includes)|-f\b)|\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b[^\n]*\$\(|\bshred\s+(?:-\w+\s+)*(?!/dev)\S+", "deletes data that cannot be got back"),
     ("unit", r"/etc/systemd/system/[^\n]*\bsystemctl\s+(?:--user\s+)?(?:enable|start)\b", "installs a service that starts by itself"),
     ("send_post", r"\b(?:scp|rsync|sftp)\b[^\n]{0,200}\S@[\w.-]+:", "copies files to another computer"),
 ))
