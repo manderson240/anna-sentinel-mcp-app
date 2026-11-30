@@ -335,7 +335,7 @@ _PROJ_BAD_DIRS = {".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config"}
 def project_path(p: str) -> bool:
     """A path inside the folder you are working in, or a scratch file in /tmp. Not a startup file, a key folder or a parent."""
     p = p.strip()
-    if not p or p.startswith("-") or "$SUB" in p or "$PROC" in p or "$ARITH" in p:
+    if not p or p.startswith("-") or "://" in p or "$SUB" in p or "$PROC" in p or "$ARITH" in p:
         return False
     if p.startswith(("/tmp/", "/var/tmp/")):
         parts = p.split("/")
@@ -984,7 +984,7 @@ def _make(name: str, args: list[str]) -> str:
             long="--dry-run --keep-going --silent --always-make --no-print-directory",
             valued="-j -C -f --file --directory",
             vcheck={
-                "-C": project_path,
+                "-C": exec_path,
                 "-f": exec_path,
                 "--file": exec_path,
                 "--directory": project_path,
@@ -2796,7 +2796,7 @@ def _ssh_extra(name: str, args: list[str]):
 
 
 _RM_CACHES = re.compile(
-    r"^(?:~|\$HOME|\$\{HOME\})/(?:\.cache/[\w.@+-]+(?:/[\w.@+*-]+)*|\.npm/_(?:cacache|logs|npx)|Library/Caches/[\w. @+-]+(?:/[\w.@+-]+)*|\.gradle/caches|\.cargo/registry/cache|\.m2/repository/\.cache)/?$"
+    r"^(?:~|\$HOME|\$\{HOME\})/(?:\.cache/[\w.@+-]+(?:/[\w.@+*-]+)*|\.npm/_(?:cacache|logs|npx)|Library/Caches/[\w. @+-]+(?:/[\w.@+-]+)*|Library/Developer/Xcode/(?:DerivedData|Archives)(?:/[\w.@+-]+)*|Library/Logs/[\w. @+-]+(?:/[\w.@+-]+)*|\.gradle/caches|\.cargo/registry/cache|\.m2/repository/\.cache)/?$"
 )
 
 
@@ -2821,6 +2821,8 @@ def _kubectl_extra(name: str, args: list[str]):
                 return "kubectl port-forward is asked to listen on an address other than this computer"
         return ""
     if sub == "scale":
+        if any(a in ("--all", "-A", "--all-namespaces") or a.startswith("--selector") or a == "-l" for a in args):
+            return "kubectl scale is aimed at everything, not one named thing"
         return "" if any(a.startswith("--replicas") for a in args) else "kubectl scale without a replica count"
     if sub == "rollout" and rest[:1] in (["restart"], ["status"], ["history"]):
         return ""
@@ -2896,7 +2898,7 @@ def _pure_python(code: str) -> bool:
             return False
         if isinstance(n, ast.ImportFrom) and ((n.module or "").split(".")[0] not in _PYC_MODS or n.level):
             return False
-        if isinstance(n, ast.Attribute) and n.attr.startswith("_"):
+        if isinstance(n, ast.Attribute) and n.attr.startswith("_") and n.attr != "__version__":
             return False
         if isinstance(n, ast.Name) and n.id.startswith("__"):
             return False
@@ -3027,6 +3029,171 @@ _reg("msbuild nuget", _msbuild)
 _reg("winget choco scoop", _installer)
 _reg("ffmpeg ffprobe convert magick sips mogrify", _media)
 _reg("ssh-add", lambda n, a: scan(n, a, S(short="lL"))[0] or "")
+
+
+# ------------------------------------------------------------------ round 10, second pass: tools a data or app developer runs every day
+
+_PYC_MODS |= set("numpy pandas scipy sklearn matplotlib seaborn torch tensorflow".split())
+
+
+def _readonly_hw(name: str, args: list[str]) -> str:
+    if name == "smartctl" and any(a in ("-t", "--test", "-s", "--set", "-X", "--abort") for a in args):
+        return "smartctl is asked to start a test or change a setting"
+    return ""
+
+
+def _conda(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    rest = args[args.index(sub) + 1 :] if sub else []
+    if sub in ("list", "info", "activate", "deactivate", "search", "--version", "env", "config", "clean", "init", ""):
+        if sub == "env" and rest[:1] and rest[0] not in ("list", "create", "export"):
+            return f"`conda env {rest[0]}` is not on the safe list"
+        if sub in ("config", "init"):
+            return f"`conda {sub}` changes your settings"
+        if sub == "clean":
+            return ""
+        return ""
+    if sub in ("create", "install", "update", "upgrade", "remove", "uninstall"):
+        for a in rest:
+            if a in ("-c", "--channel") or a.startswith("--channel") or a.startswith(("-c=",)):
+                return "conda is asked to use a channel I do not know"
+            if not a.startswith("-") and not re.fullmatch(r"[\w.=<>!*,-]+", a) or "/" in a and not a.startswith("-"):
+                return f"conda is asked to install `{a}`, which is not a plain package name"
+        return ""
+    return f"`conda {sub}` is not on the safe list"
+
+
+def _dvc(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    return "" if sub in ("pull", "push", "repro", "status", "diff", "dag", "add", "checkout", "fetch", "metrics", "params", "plots", "list", "version", "--version", "init", "commit", "gc", "exp") else f"`dvc {sub}` is not on the safe list"
+
+
+def _server_tool(name: str, args: list[str]) -> str:
+    """jupyter, mlflow ui, tensorboard: local servers that read your project."""
+    for i, a in enumerate(args):
+        if a in ("--ip", "--host", "-h", "--bind_all", "--host_name", "-H") or a.startswith(("--ip=", "--host=", "--bind_all")):
+            v = args[i + 1] if i + 1 < len(args) and not a.startswith("--ip=") else a.split("=", 1)[-1]
+            if a == "--bind_all" or v not in ("127.0.0.1", "localhost"):
+                return f"`{name}` is asked to listen on an address other than this computer"
+        if a in ("--logdir", "--backend-store-uri", "--default-artifact-root") and i + 1 < len(args) and not project_path(args[i + 1]):
+            return f"`{name}` reads `{args[i + 1]}`, outside your project"
+        if a.startswith("--logdir=") and not project_path(a.split("=", 1)[1]):
+            return f"`{name}` reads a folder outside your project"
+        if a in ("--ServerApp.token=", "--NotebookApp.token=''", "--no-token") or "token=''" in a or "password=''" in a:
+            return "jupyter is asked to run without a password"
+        if a.startswith("--ServerApp.") or a.startswith("--NotebookApp."):
+            return f"option `{a}` of `{name}` is not on the safe list"
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if name == "jupyter" and sub not in ("lab", "notebook", "nbconvert", "kernelspec", "--version", "server", "labextension", "", "console", "trust"):
+        return f"`jupyter {sub}` is not on the safe list"
+    if name == "jupyter" and sub in ("kernelspec", "labextension") and args[args.index(sub) + 1 : args.index(sub) + 2] not in (["list"],):
+        return f"`jupyter {sub}` changes what jupyter can run"
+    if name == "jupyter" and sub == "nbconvert" and any(a in ("--execute", "--to=script", "--allow-errors") or a == "script" for a in args):
+        return "nbconvert is asked to run the notebook or turn it into a script"
+    if name == "mlflow" and sub not in ("ui", "runs", "experiments", "models", "--version", "server"):
+        return f"`mlflow {sub}` is not on the safe list"
+    return ""
+
+
+def _flutter(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if name == "flutter" and sub in ("pub", "build", "run", "clean", "doctor", "test", "analyze", "format", "devices", "create", "--version", "upgrade", "gen-l10n", "emulators", "precache", "config"):
+        if sub == "pub" and args[args.index("pub") + 1 : args.index("pub") + 2] not in (["get"], ["upgrade"], ["outdated"], ["deps"], ["run"], ["add"], ["remove"]):
+            return "`flutter pub` subcommand is not on the safe list"
+        if sub == "config":
+            return "`flutter config` changes your settings"
+        return ""
+    if name == "dart" and sub in ("format", "analyze", "pub", "test", "run", "compile", "create", "fix", "doc", "--version", ""):
+        if sub == "run" or sub == "compile":
+            files = [a for a in args if not a.startswith("-") and a not in ("run", "compile", "exe", "aot-snapshot", "js", "kernel")]
+            return "" if all(exec_path(f) or re.fullmatch(r"[\w.]+", f) for f in files) else "dart is asked to run a file outside your project"
+        return ""
+    return f"`{name} {sub}` is not on the safe list"
+
+
+def _pod(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    return "" if sub in ("install", "update", "repo", "deintegrate", "outdated", "--version", "lib", "spec", "list", "search") and not (sub == "repo" and args[args.index("repo") + 1 : args.index("repo") + 2] in (["add"], ["remove"])) else f"`pod {sub}` is not on the safe list"
+
+
+def _xcodebuild(name: str, args: list[str]) -> str:
+    for a in args:
+        if a in ("-exportArchive", "-exportOptionsPlist", "-authenticationKeyPath", "-allowProvisioningUpdates", "-resultBundlePath") and a != "-resultBundlePath":
+            return f"option `{a}` of `xcodebuild` signs or uploads a build"
+    for i, a in enumerate(args):
+        if a in ("-project", "-workspace", "-derivedDataPath", "-archivePath") and i + 1 < len(args) and not project_path(args[i + 1]):
+            return f"`xcodebuild` is pointed at `{args[i + 1]}`, outside your project"
+    return ""
+
+
+def _xcrun(name: str, args: list[str]) -> str:
+    if args[:1] == ["simctl"]:
+        sub = args[1] if len(args) > 1 else ""
+        if sub in ("list", "boot", "shutdown", "launch", "openurl", "status_bar", "get_app_container", "listapps", "spawn") and sub != "spawn":
+            return ""
+        return f"`xcrun simctl {sub}` is not on the safe list"
+    if args[:1] in (["--show-sdk-path"], ["--version"], ["--find"]) or args[:2] == ["swift", "--version"]:
+        return ""
+    return f"`xcrun {args[0] if args else ''}` is not on the safe list"
+
+
+def _adb(name: str, args: list[str]) -> str:
+    rest = [a for a in args if a not in ("-d", "-e") and not (a == "-s")]
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub in ("devices", "logcat", "version", "start-server", "kill-server", "get-state", "reverse", "forward", "wait-for-device", "bugreport", "root", "usb", "tcpip") and sub not in ("root", "usb", "tcpip", "kill-server"):
+        return ""
+    if sub in ("install", "uninstall"):
+        files = [a for a in args[args.index(sub) + 1 :] if not a.startswith("-")]
+        return "" if all(exec_path(f) or sub == "uninstall" for f in files) else "adb installs a file from outside your project"
+    if sub in ("push", "pull"):
+        files = [a for a in args[args.index(sub) + 1 :] if not a.startswith("-")]
+        return "" if files and project_path(files[0]) or (sub == "pull" and len(files) == 2 and project_path(files[1])) else "adb copies a file from or to a place outside your project"
+    if sub == "shell":
+        cmd = args[args.index("shell") + 1 :]
+        if cmd[:1] in (["getprop"], ["dumpsys"], ["ls"], ["pm"], ["wm"], ["settings"], ["df"], ["ps"], ["logcat"], ["am"]) and cmd[:2] != ["pm", "clear"] and cmd[:2] != ["settings", "put"]:
+            if cmd[:1] == ["pm"] and cmd[1:2] not in (["list"], ["path"], ["dump"]):
+                return "`adb shell pm` is asked to change something on the device"
+            if cmd[:1] == ["am"] and cmd[1:2] not in (["start"], ["force-stop"], ["broadcast"]):
+                return "`adb shell am` is not on the safe list"
+            return ""
+        return "`adb shell` runs a command on the device that I cannot vouch for"
+    return f"`adb {sub}` is not on the safe list"
+
+
+def _godot(name: str, args: list[str]) -> str:
+    for a in args:
+        if a in ("-s", "--script", "--run", "--check-only") or a.startswith("--script"):
+            return f"option `{a}` of `{name}` runs a script"
+    for a in args:
+        if not a.startswith("-") and "/" in a and not project_path(a):
+            return f"`{name}` writes or reads `{a}`, outside your project"
+    return ""
+
+
+def _kubeconfig_fetch(name: str, args: list[str]):
+    words = [a for a in args if not a.startswith("-")]
+    if name == "az" and words[:2] == ["aks", "get-credentials"]:
+        return ""
+    if name == "gcloud" and words[:3] == ["container", "clusters", "get-credentials"]:
+        return ""
+    if name == "aws" and words[:2] == ["eks", "update-kubeconfig"]:
+        return ""
+    return None
+
+
+_reg("dir vdir", _any)
+_reg("where nvidia-smi rocm-smi smartctl last lastlog sensors vm_stat lscpu lshw ioreg system_profiler xcode-select", _readonly_hw)
+_reg("conda mamba micromamba", _conda)
+_reg("dvc", _dvc)
+_reg("jupyter mlflow tensorboard", _server_tool)
+_reg("flutter dart", _flutter)
+_reg("pod", _pod)
+_reg("xcodebuild", _xcodebuild)
+_reg("xcrun", _xcrun)
+_reg("adb", _adb)
+_reg("godot godot4", _godot)
+for _n in ("az", "gcloud", "aws"):
+    _wrap(_n, _kubeconfig_fetch)
 
 
 def _words_name(w0: str) -> tuple[str, str]:
@@ -3381,7 +3548,7 @@ def powershell_unknowns(text: str) -> list[tuple[int, str, str]]:
             piped = sep_before == "|"
             if not part:
                 continue
-            if re.search(r"`|\$\(|::|\.Invoke|\[Reflection|&\s*[\"'$.\w]", part):
+            if re.search(r"`|\$\(|::|\.Invoke|\[Reflection|&\s*[\"'$.\w]", re.sub(r"\$\(\s*Get-[\w-]+(?:\s[^()`$]*)?\)", "", part)):
                 reason = f"`{part.split()[0]}` builds or runs something I cannot read"
                 break
             sc = _ps_scoped(part, piped)

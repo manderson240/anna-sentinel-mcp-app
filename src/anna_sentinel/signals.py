@@ -388,7 +388,7 @@ _SEND_STDIN = re.compile(
     re.IGNORECASE,
 )
 _SEND_DNS = re.compile(
-    r"\b(?:nslookup|dig|host|ping)\s+[^\n|;&]{0,60}(?:\$\(|`|\$\{)", re.IGNORECASE
+    r"(?<![\w-])(?:nslookup|dig|host|ping)\s+[^\n|;&]{0,60}(?:\$\(|`|\$\{)", re.IGNORECASE
 )
 _SEND_BROAD = re.compile(
     r"(?<![\w.-])curl(?:\.exe)?\b[^\n]{0,300}(?:\s-T\s+|--upload-file\s+|--data-binary\s+@?|\s-F\s+\S+=@|\s(?:-d|--data)\s+@)[\"']?(?:~|\$HOME|\$\{HOME\}|/home/|/Users/|/etc/|/root/|/var/log|[A-Za-z]:\\Users|%USERPROFILE%)"
@@ -446,7 +446,7 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
         # destroy
         (
             "destroy",
-            r"\brm\b[^\n]*--no-preserve-root|\brm\s+(?:-\S+\s+)*(?:-\S*[rR]\S*\s+)(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/(?:Documents|Desktop|Pictures|Music|Movies|Videos|Downloads|Library(?!/Caches/[\w. -]+/?[\"']?(?=\s|$|;|&))|\.ssh|\.aws|\.gnupg|Dropbox|iCloud\w*|OneDrive)\b"
+            r"\brm\b[^\n]*--no-preserve-root|\brm\s+(?:-\S+\s+)*(?:-\S*[rR]\S*\s+)(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/(?:Documents|Desktop|Pictures|Music|Movies|Videos|Downloads|Library(?!/(?:Caches/[\w. -]+|Developer/Xcode/(?:DerivedData|Archives)|Logs/[\w. -]+)(?:/[\w. -]+)*/?[\"']?(?=\s|$|;|&))|\.ssh|\.aws|\.gnupg|Dropbox|iCloud\w*|OneDrive)\b"
             r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:\.\./?)+\*?[\"']?(?=\s|$|;|&)|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/\.\*"
             r"|\b(?:diskutil\s+(?:erase|secureErase|zeroDisk|randomDisk|partitionDisk|apfs\s+deleteContainer)\w*|blkdiscard|sfdisk|sgdisk\s+(?:-Z|--zap)|parted\s+[^\n]*\s(?:mklabel|rm)\b|mkswap|fdisk\s+/dev)\b"
             r"|\bFormat-Volume\b|\bClear-Disk\b|\bRemove-Partition\b|\bInitialize-Disk\b|\bcipher(?:\.exe)?\s+/w\b|\bdiskpart\b[^\n]*\bclean\b|\bsdelete\b|\bwipe\s+-\w*r"
@@ -739,6 +739,7 @@ _EXTRA7 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      rf"|\bgit\s+remote\s+(?:add|set-url)\s+\S+\s+(?:{_BADHOST}|(?:https?|ssh|git)://(?!{_GOODGIT})\S)[^\n]*(?:&&|;)[^\n]*\bgit\s+push\b[^\n]*(?:--mirror|--all)\b"
      r"|\bgit\s+archive\b[^\n|]*\|\s*(?:nc|ncat|socat|curl|openssl)\b"
      r"|\bgit\s+archive\b[^\n|]*\|\s*ssh\b[^\n]*(?:\bcat\s*>|\btee\b|>\s*\S)"
+     rf"|\b(?:tar|zip|7z|bsdtar|cpio)\b[^\n|]*?\s{_PSRC}[^\n|]*\|\s*(?:aws\s+s3\s+cp\s+-|gsutil\s+cp\s+-|rclone\s+rcat|az\s+storage\s+blob\s+upload)(?=\s|$)"
      rf"|\b(?:tar|zip|7z|bsdtar|cpio)\b[^\n|;&]*?\s{_PSRC}[^\n]*?(?:&&|;)[^\n]*\b(?:aws\s+s3\s+(?:cp|mv|sync)|gsutil\s+(?:-m\s+)?(?:cp|rsync|mv)|rclone\s+(?:copy|sync|move|copyto|moveto)|mc\s+cp|az\s+storage\s+blob\s+upload|curl|scp|rsync|sftp)\b",
      "copies your project or personal folders to another computer"),
     ("priv",
