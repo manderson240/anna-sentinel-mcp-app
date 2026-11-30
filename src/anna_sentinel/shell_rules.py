@@ -44,7 +44,7 @@ RULES: tuple[Rule, ...] = (
          "Download it to a file, read it, then run it. Or use your package manager.",
          official_ok=True),
     Rule("download-then-run",
-         r"\b(?:curl|wget|lwp-download|fetch)\b[^\n]{0,300}(?:&&|;)\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*|perl|ruby|node|php)\s+(?!-)\S+"
+         r"\b(?:curl|wget|lwp-download|fetch)\b(?![^\n]{0,300}\.(?:csv|json|tsv|txt|xml|ya?ml|zip|parquet|xlsx?|png|jpe?g)\b)[^\n]{0,300}(?:&&|;)\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*|perl|ruby|node|php)\s+(?!-)\S+"
          r"|\b(?:curl|wget)\b[^\n]{0,300}(?:\s-[oO]\b|>)[^\n]{0,300}(?:&&|;)\s*(?:chmod\s+\S+\s+\S+\s*(?:&&|;)\s*)?(?:sudo\s+)?(?:\./|/tmp/|~/|\$HOME/)\S+",
          "risky",
          "It downloads a script and runs it in one step, so you do not get to read it first.",
@@ -324,6 +324,10 @@ _URL = re.compile(r"""https?://[^\s'"`)|;&<>]+""", re.IGNORECASE)
 def official_publisher(line: str) -> str:
     """Name of the publisher when every URL on the line is an exact official installer address, else ''."""
     urls = _URL.findall(line)
+    if not urls:
+        bare = re.search(r"\b(?:irm|iwr|Invoke-RestMethod|Invoke-WebRequest)\s+(?:-\w+\s+)*[\"']?((?:[a-z0-9-]+\.)+[a-z]{2,}/[^\s'\"`)|;&<>]*)", line, re.IGNORECASE)
+        if bare:
+            urls = ["https://" + bare.group(1)]
     names = set()
     for u in urls:
         parts = urlsplit(u)
@@ -338,6 +342,60 @@ def official_publisher(line: str) -> str:
             return ""
         names.add(hit)
     return names.pop() if len(names) == 1 else ""
+
+
+_STD_DIRS = ("/bin/", "/usr/bin/", "/usr/local/bin/", "/opt/homebrew/bin/", "/sbin/", "/usr/sbin/")
+_QUALIFIED = re.compile(
+    r"""(?<![\w./\\$-])((?:[~.$\w{}-]*[/\\])+)(curl|wget|irm|iwr|sh|bash|zsh|dash|ksh|iex|pwsh|powershell|python[\d.]*|perl|ruby|node)(?:\.exe)?(?![\w.-])""",
+    re.IGNORECASE,
+)
+_REDEFINE = re.compile(
+    r"(?:^|[;&|(\s])(?:alias|Set-Alias|New-Alias|sal|function|Set-Item\s+alias:)\s+\S"
+    r"|\b[A-Za-z_]\w*\s*\(\)\s*\{|(?<![\w])(?:export\s+|declare\s+-x\s+|setx\s+)?PATH\+?=|\$env:Path\s*[+.]?=|\$PATH\s*=|Set-Item\s+Env:Path|\bhash\s+-p\b|\bBASH_ENV\s*=|\bENV\s*=\s*\S",
+    re.IGNORECASE,
+)
+_INSECURE = re.compile(
+    r"(?-i:\s-[A-Za-z]*k[A-Za-z]*\b)|--insecure\b|--no-check-certificate|-SkipCertificateCheck|--default-host\b|--no-verify|--proxy-insecure|--ssl-no-revoke|--connect-to\b|--resolve\b|--proxy\b",
+)
+_HOST_ENV = re.compile(r"\b[A-Z][A-Z0-9_]*_(?:URL|HOST|SERVER|MIRROR|REMOTE|REGISTRY|DIST\w*)\s*=\s*\S", re.IGNORECASE)
+_RUN_STAGE = re.compile(
+    r"(?:\||&&|;|\n)\s*(?:(?:sudo|env|command|exec|nohup|time)\s+(?:-\S+\s+)*)*(?:/(?:usr/)?bin/)?(?:ba|z|da|k)?sh\b(?P<args>[^|;&\n]*)",
+    re.IGNORECASE,
+)
+
+
+def official_spoofed(text: str) -> bool:
+    """True when the whole paste is not the plain official command: a path-qualified or redefined tool, an alias or
+    function, a changed PATH, certificate checks switched off, a custom host, or an extra script handed to the shell.
+    One such trick anywhere in the paste is enough, because the attacker controls the whole paste."""
+    for m in _QUALIFIED.finditer(text):
+        d = m.group(1)
+        if d.lower() not in _STD_DIRS and not re.fullmatch(r"[A-Za-z]:\\Windows\\System32\\(?:WindowsPowerShell\\v1\.0\\)?", d, re.IGNORECASE):
+            return True
+    if _REDEFINE.search(text) or _INSECURE.search(text) or _HOST_ENV.search(text):
+        return True
+    fetched = set(re.findall(r"(?:\s-[oO]\s*|--output(?:-document)?[= ]\s*|>\s*)([\w./~-]+)", text))
+    fetched_names = {f.split("/")[-1] for f in fetched}
+    for m in _RUN_STAGE.finditer(text):
+        args = m.group("args").split()
+        i = 0
+        while i < len(args) and args[i] in ("-e", "-x", "-u", "-eu", "-ex"):
+            i += 1
+        if i >= len(args):
+            continue
+        a0 = args[i].strip("'\"")
+        if a0 == "-c":
+            continue
+        if a0 == "-s":
+            nxt = args[i + 1].strip("'\"") if i + 1 < len(args) else ""
+            if nxt and not nxt.startswith("-"):
+                return True
+            continue
+        if a0.startswith("-"):
+            continue
+        if a0.split("/")[-1] not in fetched_names:
+            return True
+    return False
 
 
 def long_line_finding(n: int, line: str) -> dict:

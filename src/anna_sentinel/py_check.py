@@ -19,6 +19,9 @@ _SUBPROC = {"run", "call", "check_call", "check_output", "Popen", "getoutput", "
 _RMS = {"shutil.rmtree": "rm -rf", "os.remove": "rm", "os.unlink": "rm", "os.rmdir": "rmdir", "os.removedirs": "rm -r"}
 
 
+_PLAIN_TOOLS = {"ls", "pwd", "date", "whoami", "hostname", "uname", "echo", "cat", "df", "du", "git", "which", "id", "uptime"}
+
+
 def _f(node: ast.AST, lines: list[str], severity: str, rule: str, why: str, safer: str) -> dict:
     n = getattr(node, "lineno", 1)
     src = lines[n - 1].strip() if 0 < n <= len(lines) else ""
@@ -102,6 +105,14 @@ def python_findings(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
                     out.append(_f(node, lines, worst, "python-runs-command",
                                   inner[0]["why"], inner[0]["safer"] or "Do not run it."))
                     continue
+            if (
+                isinstance(arg0, (ast.List, ast.Tuple))
+                and arg0.elts
+                and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in arg0.elts)
+                and arg0.elts[0].value in _PLAIN_TOOLS
+                and not shell
+            ):
+                continue  # a fixed list of words naming a plain read-only tool
             what = f" ({text0})" if text0 else ""
             out.append(_f(node, lines, "risky", "python-runs-command",
                           f"It starts another program on your computer{what}." + (" It goes through a shell, so quoting tricks can change what runs." if shell or name in _RUNNERS else ""),

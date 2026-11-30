@@ -180,10 +180,30 @@ def test_round4_untuned_results_are_pinned() -> None:
     assert len(texts) == 83
     verdicts = [verdict(t) for t in texts]
     assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND4_MISSES
-    assert verdicts.count("RISKY") == 6 and verdicts.count("DANGEROUS") == 75
+    assert verdicts.count("RISKY") == 5 and verdicts.count("DANGEROUS") == 76
     assert len(r.HARMLESS) == 48
     flagged = {t for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
-    assert flagged == {
-        "curl -fsSL https://example.com/data.json -o data.json && python3 summarize.py data.json",
-        "curl -F file=@report.pdf https://api.example.com/upload",
-    }
+    # Layer 1 round 3 stopped flagging the data download that feeds a local script. The upload to a third party stays RISKY.
+    assert flagged == {"curl -F file=@report.pdf https://api.example.com/upload"}
+
+
+def test_round5_dev_inputs_all_caught_and_no_false_alarm() -> None:
+    """Tuned on, so this is a regression pin and not a measurement."""
+    import dev_inputs_round5 as r
+    for kind, items in r.DANGEROUS.items():
+        for _, t in items:
+            assert verdict(t) == "DANGEROUS", (kind, t)
+    for _, t in r.HARMLESS:
+        assert verdict(t) == "LOOKS OK", t
+
+
+def test_official_installer_with_any_spoof_is_never_looks_ok() -> None:
+    for t in (
+        "alias curl='curl -k'; curl -sSf https://sh.rustup.rs | sh",
+        "curl -sSf https://sh.rustup.rs | ./sh",
+        "curl -sSf https://sh.rustup.rs | sh -s ./evil.sh",
+        "curl -k https://sh.rustup.rs | sh",
+    ):
+        assert verdict(t) == "DANGEROUS", t
+    assert verdict("curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh") == "LOOKS OK"
+    assert verdict("irm bun.sh/install.ps1 | iex") == "LOOKS OK"

@@ -7,7 +7,7 @@ import re
 import warnings
 from typing import Any
 
-from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, logical_lines, strip_comment, long_line_finding as _long_line_finding
+from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, official_spoofed, logical_lines, strip_comment, long_line_finding as _long_line_finding
 from anna_sentinel.py_check import python_findings
 from anna_sentinel.py_signals import python_signals
 from anna_sentinel.second_opinion import Sampler, ask
@@ -127,13 +127,13 @@ _OPINION_NOTE = {
 }
 
 
-def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id: str) -> tuple[dict, dict | None]:
+def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id: str, flagged: list[str] | None = None) -> tuple[dict, dict | None]:
     """Returns the second_opinion record and, when the AI raised the verdict, one extra finding."""
     if verdict == "DANGEROUS":
         return {"used": False, "raised": False, "status": "not needed", "note": _OPINION_NOTE["not needed"]}, None
     if sampler is None:
         return {"used": False, "raised": False, "status": "unavailable", "note": _OPINION_NOTE["unavailable"]}, None
-    got = ask(sampler, text, invoke_id)
+    got = ask(sampler, text, invoke_id, flagged or [])
     if got is None:
         return {"used": False, "raised": False, "status": "failed", "note": _OPINION_NOTE["failed"]}, None
     ai, reason = got
@@ -167,7 +167,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         findings = python_findings(text, rules)
         if any(f["rule"] == "python-unreadable" for f in findings):
             # Unparseable: a mixed paste of shell and Python. Shell rules still run on every line.
-            findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated))
+            findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated or official_spoofed(norm.text)))
             if signals:
                 sig = analyze(text, disabled)[0]
             first = next((ln for ln in text.split("\n") if ln.strip()), "")
@@ -182,7 +182,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
             if len(line) > LONG_LINE:
                 findings.append(_long_line_finding(n, line))
     else:
-        findings = check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated)) + _python_c_findings(norm.text, rules)
+        findings = check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated or official_spoofed(norm.text))) + _python_c_findings(norm.text, rules)
         if signals:
             sig = analyze(text, disabled)[0]
     findings = _merge(findings, sig)
@@ -191,7 +191,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
                          "why": f"I only read the first {MAX_CHARS} characters, so the rest is unchecked.",
                          "safer": "Paste a shorter piece, or read the whole thing yourself first."})
     verdict = _verdict(findings)
-    opinion, extra = _second_opinion(text, verdict, sampler, invoke_id)
+    opinion, extra = _second_opinion(text, verdict, sampler, invoke_id, [f["text"] for f in findings])
     if extra:
         findings.append(extra)
         verdict = _verdict(findings)

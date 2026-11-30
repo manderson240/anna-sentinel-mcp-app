@@ -29,8 +29,31 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_params(text: str, invoke_id: str) -> dict[str, Any]:
-    shown = text[:MAX_SENT]
+HEAD_TAIL = 1500
+FLAGGED_BUDGET = 2400
+LINE_BUDGET = 300
+
+
+def excerpt(text: str, flagged: tuple[str, ...] | list[str] = ()) -> str:
+    """A short paste goes whole. A long one goes as its head, the lines Layer 1 flagged, and its tail, so the AI
+    sees where the trouble is instead of only the first 6000 characters."""
+    if len(text) <= MAX_SENT:
+        return text
+    picked: list[str] = []
+    used = 0
+    for line in dict.fromkeys(f.strip() for f in flagged if f.strip()):
+        line = line[:LINE_BUDGET]
+        if used + len(line) + 1 > FLAGGED_BUDGET:
+            break
+        picked.append(line)
+        used += len(line) + 1
+    middle = "\n[long paste: the middle is left out, the lines flagged by the automatic check follow]\n" + "\n".join(picked) + "\n[end of flagged lines, the last part of the paste follows]\n"
+    shown = text[:HEAD_TAIL] + middle + text[-HEAD_TAIL:]
+    return shown[:MAX_SENT]
+
+
+def build_params(text: str, invoke_id: str, flagged: tuple[str, ...] | list[str] = ()) -> dict[str, Any]:
+    shown = excerpt(text, flagged)
     return {
         "messages": [{"role": "user", "content": {"type": "text", "text": "Pasted text to judge (a JSON string):\n" + json.dumps(shown)}}],
         "maxTokens": MAX_TOKENS,
@@ -68,8 +91,8 @@ def parse_reply(result: object) -> tuple[str, str] | None:
     return verdict.strip().upper(), clean_reason(data.get("reason"))
 
 
-def ask(sampler: Sampler, text: str, invoke_id: str) -> tuple[str, str] | None:
+def ask(sampler: Sampler, text: str, invoke_id: str, flagged: tuple[str, ...] | list[str] = ()) -> tuple[str, str] | None:
     try:
-        return parse_reply(sampler(build_params(text, invoke_id)))
+        return parse_reply(sampler(build_params(text, invoke_id, flagged)))
     except Exception:  # noqa: BLE001  any failure, timeout or refusal means Layer 1 stands
         return None
