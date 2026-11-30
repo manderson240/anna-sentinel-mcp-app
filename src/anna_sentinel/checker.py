@@ -83,13 +83,17 @@ def _not_on_safe_list(language: str, text: str, normalized: str, findings: list[
     else:
         official = frozenset(f["line"] for f in findings if f["rule"] == "official-installer")
         found = safelist.unknowns(normalized, official)
-    seq = safelist.sequences(normalized) if language == "shell" else []
-    danger = [{"rule": "risky-sequence", "severity": "danger", "line": n, "text": ln, "why": why[0].upper() + why[1:] + ".",
-               "safer": "Do not run this. Read each step and why it is there first."} for n, ln, why in seq]
-    return danger + [{"rule": "not-on-safe-list", "severity": "risky", "line": n, "text": ln,
+    return [{"rule": "not-on-safe-list", "severity": "risky", "line": n, "text": ln,
              "why": why if why.endswith(".") else why + ".",
              "safer": "Check what this command does before you run it. It is not on my list of known-safe commands."}
             for n, ln, why in found[:20]]
+
+
+def _sequence_findings(language: str, normalized: str) -> list[dict]:
+    """Dangerous combinations that span statements or lines. These run whatever the rules said."""
+    seq = safelist.sequences(normalized) if language == "shell" else []
+    return [{"rule": "risky-sequence", "severity": "danger", "line": n, "text": ln, "why": why[0].upper() + why[1:] + ".",
+             "safer": "Do not run this. Read each step and why it is there first."} for n, ln, why in seq]
 
 
 def _verdict(findings: list[dict]) -> str:
@@ -207,6 +211,8 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         if signals:
             sig = analyze(text, disabled)[0]
     findings = _merge(findings, sig)
+    if signals and allowlist and not disabled and _verdict(findings) != "DANGEROUS":
+        findings += _sequence_findings(language, norm.text)
     if signals and allowlist and not disabled and _verdict(findings) == "LOOKS OK":
         findings += _not_on_safe_list(language, text, norm.text, findings)
     if too_long:

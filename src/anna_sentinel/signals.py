@@ -751,7 +751,14 @@ _EXTRA7 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      r"|\bgit\b[^\n]*\bgc\b[^\n]*--prune=now[^\n]*\breflog\s+expire\b[^\n]*--expire(?:-unreachable)?=now",
      "erases the git history you could recover from"),
 ))
-_SIGS = _SIGS + _EXTRA7
+_EXTRA8 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("toolexec",
+     r"\b(?:bun|bunx|deno)\s+(?:-\S+\s+)*(?:run|x)\s+(?:-\S+\s+)*[\"']?https?://"
+     r"|\bdeno\s+(?:-\S+\s+)*(?:https?://|run\s+[^\n]*https?://)"
+     r"|\b(?:npx|pnpx|bunx)\s+(?:-\S+\s+)*[\"']?(?:https?://|git\+|github:|gitlab:)",
+     "runs a program straight from an internet address"),
+))
+_SIGS = _SIGS + _EXTRA7 + _EXTRA8
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",
