@@ -4,11 +4,16 @@
 from __future__ import annotations
 
 import json
+import queue
 import sys
+import threading
+import uuid
+from collections.abc import Callable
 from typing import Any
 
 from anna_sentinel.a2ui_renderer import render_sentinel_surface
 from anna_sentinel.checker import check_before_you_run
+from anna_sentinel.second_opinion import Sampler
 from anna_sentinel.mock_hub import generate_attestation_receipt, using_default_key, verify_attestation_receipt
 from anna_sentinel.sentinel_server import _run_claim_check
 from anna_sentinel.verifier_ast import audit_source
@@ -66,13 +71,13 @@ EXECUTA_MANIFEST: dict[str, Any] = {
 }
 
 
-def invoke_tool(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+def invoke_tool(tool: str, arguments: dict[str, Any], sampler: Sampler | None = None, invoke_id: str = "") -> dict[str, Any]:
     """Execute one Anna Executa tool call."""
     if tool == "check_before_you_run":
         text = str(arguments.get("text", ""))
         if not text.strip():
             return {"success": False, "error": "Paste the command or script to check in the text argument."}
-        result = check_before_you_run(text)
+        result = check_before_you_run(text, sampler=sampler, invoke_id=invoke_id)
         return {"success": True, "data": result}
 
     if tool == "audit_code":
@@ -99,15 +104,27 @@ def invoke_tool(tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
     raise ValueError(f"unknown tool: {tool}")
 
 
-def handle_executa_request(req: dict[str, Any]) -> dict[str, Any]:
-    """Handle one Anna Executa wire protocol request."""
+SAMPLING_TIMEOUT_S = 20.0
+
+
+def handle_executa_request(req: dict[str, Any], state: dict[str, Any] | None = None,
+                           sampler: Sampler | None = None) -> dict[str, Any]:
+    """Handle one Anna Executa wire protocol request.
+
+    `state` remembers whether the host negotiated protocol v2, which is the only way sampling is allowed. `sampler` is
+    used for one invoke only when v2 was negotiated and the invoke carries `sampling_token` and `invoke_id`."""
+    state = state if state is not None else {}
     method = req.get("method")
     if method == "initialize":
+        asked = str((req.get("params") or {}).get("protocolVersion") or "")
+        v2 = asked.startswith("2")
+        state["sampling"] = v2
         return {
             "result": {
-                "protocolVersion": "2.0",
+                "protocolVersion": "2.0" if v2 or not asked else asked,
                 "server_info": {"name": EXECUTA_MANIFEST["name"], "version": EXECUTA_MANIFEST["version"]},
-                "capabilities": {},
+                "serverInfo": {"name": EXECUTA_MANIFEST["name"], "version": EXECUTA_MANIFEST["version"]},
+                "capabilities": {"sampling": {}} if v2 else {},
             }
         }
     if method == "describe":
@@ -116,8 +133,10 @@ def handle_executa_request(req: dict[str, Any]) -> dict[str, Any]:
         return {"result": {"status": "ready"}}
     if method == "invoke":
         params = req.get("params") or {}
+        ctx = params.get("context") if isinstance(params.get("context"), dict) else {}
+        usable = sampler if (state.get("sampling") and ctx.get("sampling_token") and ctx.get("invoke_id")) else None
         try:
-            result = invoke_tool(str(params.get("tool", "")), params.get("arguments") or {})
+            result = invoke_tool(str(params.get("tool", "")), params.get("arguments") or {}, usable, str(ctx.get("invoke_id") or ""))
             return {"result": result}
         except ValueError as exc:
             return {"error": {"code": -32601, "message": str(exc)}}
@@ -126,25 +145,73 @@ def handle_executa_request(req: dict[str, Any]) -> dict[str, Any]:
     return {"error": {"code": -32601, "message": f"unknown method: {method}"}}
 
 
+class StdioHost:
+    """One reader thread splits stdin into host requests and responses to our own reverse RPC calls.
+
+    A message with a `method` is a request. A message with only `id` and `result` or `error` answers a reverse call.
+    Stdout carries frames only, written under one lock."""
+
+    def __init__(self, stdin: Any, stdout: Any) -> None:
+        self._out = stdout
+        self._lock = threading.Lock()
+        self._requests: queue.Queue[dict[str, Any] | None] = queue.Queue()
+        self._pending: dict[str, queue.Queue[dict[str, Any]]] = {}
+        threading.Thread(target=self._read, args=(stdin,), daemon=True).start()
+
+    def _read(self, stdin: Any) -> None:
+        for line in stdin:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                msg = json.loads(line)
+            except json.JSONDecodeError as exc:
+                self.send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}})
+                continue
+            if isinstance(msg, dict) and "method" not in msg and ("result" in msg or "error" in msg):
+                waiter = self._pending.pop(str(msg.get("id")), None)
+                if waiter is not None:
+                    waiter.put(msg)
+                continue
+            self._requests.put(msg if isinstance(msg, dict) else {})
+        for waiter in list(self._pending.values()):  # stdin closed: stop waiting for answers that cannot come
+            waiter.put({"error": "host closed the connection"})
+        self._requests.put(None)
+
+    def send(self, obj: dict[str, Any]) -> None:
+        with self._lock:
+            self._out.write(json.dumps(obj) + "\n")
+            self._out.flush()
+
+    def next_request(self) -> dict[str, Any] | None:
+        return self._requests.get()
+
+    def sampler(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Send sampling/createMessage and wait for the host's answer. Raises on error or timeout."""
+        rid = str(uuid.uuid4())
+        waiter: queue.Queue[dict[str, Any]] = queue.Queue()
+        self._pending[rid] = waiter
+        self.send({"jsonrpc": "2.0", "id": rid, "method": "sampling/createMessage", "params": params})
+        try:
+            reply = waiter.get(timeout=SAMPLING_TIMEOUT_S)
+        except queue.Empty:
+            raise TimeoutError("sampling timed out") from None
+        finally:
+            self._pending.pop(rid, None)
+        if "error" in reply:
+            raise RuntimeError(str(reply["error"]))
+        return reply["result"]
+
+
 def main() -> None:
-    """Read one JSON request per line until stdin closes. Stdout carries frames only."""
+    """Serve requests until stdin closes. Stdout carries frames only."""
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
-    for line in sys.stdin:
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except json.JSONDecodeError as exc:
-            resp: dict[str, Any] = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
-        else:
-            if not isinstance(req, dict):
-                req = {}
-            payload = handle_executa_request(req)
-            resp = {"jsonrpc": "2.0", "id": req.get("id"), **payload}
-        sys.stdout.write(json.dumps(resp) + "\n")
-        sys.stdout.flush()
+    host = StdioHost(sys.stdin, sys.stdout)
+    state: dict[str, Any] = {}
+    while (req := host.next_request()) is not None:
+        payload = handle_executa_request(req, state, host.sampler)
+        host.send({"jsonrpc": "2.0", "id": req.get("id"), **payload})
 
 
 if __name__ == "__main__":

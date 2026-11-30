@@ -173,3 +173,18 @@ def verify_attestation_receipt(
     msg = f"{expected_hash}:{ts}".encode("utf-8")
     expected_sig = hmac.new(_secret_key(secret_key), msg, hashlib.sha256).hexdigest()
     return hmac.compare_digest(sig, expected_sig)
+
+
+def make_mock_sampler(reply: object):
+    """Stand in for the Anna host in tests. `reply` is a verdict dict, raw text, or an Exception to raise. Calls are recorded."""
+    calls: list[dict] = []
+
+    def sampler(params: dict) -> dict:
+        calls.append(params)
+        if isinstance(reply, Exception):
+            raise reply
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        return {"role": "assistant", "content": {"type": "text", "text": text}, "model": "mock", "stopReason": "endTurn"}
+
+    sampler.calls = calls  # type: ignore[attr-defined]
+    return sampler
