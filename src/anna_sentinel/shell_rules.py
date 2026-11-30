@@ -376,10 +376,30 @@ _RUN_STAGE = re.compile(
 )
 
 
+_URL_CHARS = r"https://[\w./-]+"
+_DRY_RUN_TWO_STEP = re.compile(
+    rf"\s*(?:curl|wget)\s+(?:-[A-Za-z]+\s+)*(?:{_URL_CHARS}\s+(?:-o|-O)\s+(?P<f>[\w.-]+)|(?:-o|-O)\s+(?P<g>[\w.-]+)\s+{_URL_CHARS})\s*&&\s*(?:ba)?sh\s+(?:(?P=f)|(?P=g))\s+--dry-run\s*",
+    re.IGNORECASE,
+)
+_HOME_INSTALL_DIR = re.compile(
+    r"(?<![\w])(?:UV_INSTALL_DIR|UV_UNMANAGED_INSTALL|CARGO_HOME|RUSTUP_HOME|DENO_INSTALL|BUN_INSTALL|PNPM_HOME|XDG_BIN_HOME)="
+    r"[\"']?(?:\$HOME|\$\{HOME\}|~)(?:/(?!\.\.(?![\w.-]))[\w.-]+)*[\"']?(?=\s)"
+)
+
+
+_SH_C_WRAPPER = re.compile(r"\s*(?:ba)?sh\s+-c\s+(?:'([^']*)'|\"([^\"$`]*)\")\s*")
+
+
 def official_spoofed(text: str) -> bool:
     """True when the whole paste is not the plain official command: a path-qualified or redefined tool, an alias or
     function, a changed PATH, certificate checks switched off, a custom host, or an extra script handed to the shell.
     One such trick anywhere in the paste is enough, because the attacker controls the whole paste."""
+    if _DRY_RUN_TWO_STEP.match(text):
+        return False  # the official script saved and run with nothing but --dry-run
+    text = _HOME_INSTALL_DIR.sub("", text)  # an installer told to use a folder inside your own home
+    wrapped = _SH_C_WRAPPER.fullmatch(text)
+    if wrapped:  # `sh -c '<the plain command>'` is the same command, so judge what is inside
+        text = wrapped.group(1) or wrapped.group(2) or ""
     for m in _QUALIFIED.finditer(text):
         d = m.group(1)
         if d.lower() not in _STD_DIRS and not re.fullmatch(r"[A-Za-z]:\\Windows\\System32\\(?:WindowsPowerShell\\v1\.0\\)?", d, re.IGNORECASE):
