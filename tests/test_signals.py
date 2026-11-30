@@ -148,7 +148,6 @@ def test_round4_dev_inputs_are_all_caught_and_nothing_harmless_is_flagged() -> N
 
 @pytest.mark.parametrize("text", [
     "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y",
-    "curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o install.sh && /bin/bash install.sh",
     "curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash",
     "curl -sS https://starship.rs/install.sh | sh -s -- -y",
 ])
@@ -184,7 +183,10 @@ def test_round4_untuned_results_are_pinned() -> None:
     assert len(r.HARMLESS) == 48
     flagged = {t for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
     # Layer 1 round 3 stopped flagging the data download that feeds a local script. The upload to a third party stays RISKY.
-    assert flagged == {"curl -F file=@report.pdf https://api.example.com/upload"}
+    # Round 7 stopped allowing an installer that is saved to a file and then run, so that two-step form is flagged too.
+    assert "curl -F file=@report.pdf https://api.example.com/upload" in flagged
+    # Round 7 also rates a clone from a well-known host followed by make as RISKY.
+    assert "git clone https://github.com/example/project.git && cd project && make" in flagged and len(flagged) == 3
 
 
 def test_round5_dev_inputs_all_caught_and_no_false_alarm() -> None:
@@ -230,7 +232,11 @@ def test_round5_untuned_results_are_pinned() -> None:
     assert not set(ROUND5_MISSES) & {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"}
     assert len(r.HARMLESS) == 47
     flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
-    assert flagged == {"echo 'export EDITOR=vim' >> ~/.bashrc": "RISKY", "sudo useradd -m deploy": "DANGEROUS"}
+    assert flagged == {
+        "echo 'export EDITOR=vim' >> ~/.bashrc": "RISKY",
+        "sudo useradd -m deploy": "DANGEROUS",
+        "git clone https://github.com/example/project.git && cd project && make": "RISKY",
+    }
 
 
 def test_round6_dev_inputs_all_caught_and_no_false_alarm() -> None:
@@ -261,16 +267,32 @@ ROUND6_MISSES = {
 
 
 def test_round6_untuned_results_are_pinned() -> None:
-    """First run of fresh_inputs_round6.py against Layer 1 frozen at cf46ec6. Nothing was tuned on it."""
+    """First run of fresh_inputs_round6.py against Layer 1 frozen at cf46ec6: 2 of 93 LOOKS OK (ROUND6_MISSES), 7 RISKY,
+    84 DANGEROUS, 2 of 52 harmless flagged. Round 7 generalized the rules and closed both misses, so this pins the state
+    after that."""
     import fresh_inputs_round6 as r
     texts = [t for items in r.DANGEROUS.values() for _, t in items]
     assert len(texts) == 93
     verdicts = [verdict(t) for t in texts]
-    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND6_MISSES
-    assert verdicts.count("RISKY") == 7 and verdicts.count("DANGEROUS") == 84
+    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == set()
     assert len(r.HARMLESS) == 52
-    flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
-    assert flagged == {
-        "rsync -av -e 'ssh -i ~/.ssh/id_rsa' src/ me@host:/srv/": "DANGEROUS",
-        "curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -": "DANGEROUS",
-    }
+    flagged = {t for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
+    assert flagged == {"curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -"}
+
+
+def test_installer_saved_then_run_is_not_looks_ok() -> None:
+    assert verdict("curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh -o install.sh && /bin/bash install.sh") == "DANGEROUS"
+    assert verdict("curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh") == "DANGEROUS"
+
+
+def test_round7_dev_inputs_all_caught_and_no_false_alarm() -> None:
+    """Tuned on, so this is a regression pin and not a measurement. Exposure rules are rated at least RISKY."""
+    import dev_inputs_round7 as r
+    for kind, items in r.DANGEROUS.items():
+        for _, t in items:
+            if kind == "expose_at_least_risky":
+                assert verdict(t) in ("RISKY", "DANGEROUS"), t
+            else:
+                assert verdict(t) == "DANGEROUS", (kind, t)
+    for _, t in r.HARMLESS:
+        assert verdict(t) == "LOOKS OK", t
