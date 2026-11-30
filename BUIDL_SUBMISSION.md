@@ -44,7 +44,7 @@ Published with the `anna-app` CLI as `@cohezion/anna-sentinel` (app id 1102). Ve
 
 ### Why I built this
 
-An agent that writes or runs code needs a cheap check before it acts, and an agent that cites a source needs a check that the source says it. I wanted both as tools an Anna app can call, with a signed receipt that shows what was checked.
+An agent that writes or runs code needs a cheap check before it acts, and an agent that cites a source needs a check that the source says it. I wanted both as tools an Anna app can call, with a checksum receipt for the snippet that was audited.
 
 ### How it works
 
@@ -52,7 +52,7 @@ An agent that writes or runs code needs a cheap check before it acts, and an age
 
 ### Verification
 
-`uv run pytest -q` prints `133 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `138 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 

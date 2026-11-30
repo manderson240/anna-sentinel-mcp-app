@@ -6,7 +6,7 @@ import ast
 import re
 from typing import Any
 
-from anna_sentinel.shell_rules import RULES, Rule, check_shell
+from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, long_line_finding as _long_line_finding
 from anna_sentinel.verifier_ast import audit_source
 
 MAX_CHARS = 50_000
@@ -14,6 +14,7 @@ BLOCK_MAX = 4000
 TOTAL_MAX = 16000
 MAX_FINDING_BLOCKS = 6
 LINE_SHOWN = 300
+LONG_LINE = LINE_CAP
 
 CAVEAT = "This is a fixed list of known bad patterns. It can miss things, so LOOKS OK is not a promise that something is safe."
 
@@ -114,7 +115,23 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES) -> dict[str
     too_long = len(text) > MAX_CHARS
     text = text[:MAX_CHARS]
     language = detect_language(text)
-    findings = _python_findings(text) if language == "python" else check_shell(text, rules)
+    if not text.strip():
+        return {"verdict": "NOTHING TO CHECK", "language": "none", "findings": [], "caveat": CAVEAT,
+                "error": "Paste the command or script to check.",
+                "_display": {"blocks": [{"type": "markdown", "text": "## NOTHING TO CHECK\n\nPaste the command or script you want checked."}]}}
+    if language == "python":
+        findings = _python_findings(text)
+        if any(f["rule"] == "python-unreadable" for f in findings):
+            # Unparseable: a mixed paste of shell and Python. Shell rules still run on every line.
+            findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(text, rules)
+            first = next((ln for ln in text.split("\n") if ln.strip()), "")
+            if not findings and _PY_HINT.match(first):  # reads as Python from line one, yet will not parse
+                findings = _python_findings(text)
+        for n, line in enumerate(text.split("\n"), 1):
+            if len(line) > LONG_LINE:
+                findings.append(_long_line_finding(n, line))
+    else:
+        findings = check_shell(text, rules)
     if too_long:
         findings.append({"rule": "input-too-long", "severity": "risky", "line": 1, "text": text.split("\n", 1)[0],
                          "why": f"I only read the first {MAX_CHARS} characters, so the rest is unchecked.",

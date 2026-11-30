@@ -186,6 +186,12 @@ def logical_lines(text: str) -> list[tuple[int, str]]:
 LINE_CAP = 2000  # regexes run on windows of this size, so a hostile long line cannot stall the check
 
 
+def long_line_finding(n: int, line: str) -> dict:
+    return {"rule": "very-long-line", "severity": "risky", "line": n, "text": line.strip(),
+            "why": "It is one very long line, which is a common way to hide a command.",
+            "safer": "Ask for the command in readable pieces."}
+
+
 def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
     """Run every rule over every logical line. Returns findings sorted by line."""
     compiled = [(r, re.compile(r.pattern, re.IGNORECASE)) for r in rules]
@@ -194,9 +200,7 @@ def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         if len(line) > LINE_CAP:
-            findings.append({"rule": "very-long-line", "severity": "risky", "line": n, "text": line.strip(),
-                             "why": "It is one very long line, which is a common way to hide a command.",
-                             "safer": "Ask for the command in readable pieces."})
+            findings.append(long_line_finding(n, line))
         windows = [line] if len(line) <= LINE_CAP else [line[i:i + LINE_CAP] for i in range(0, len(line), LINE_CAP // 2)]
         hits: list[Rule] = []
         for w in windows:
