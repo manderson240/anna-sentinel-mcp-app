@@ -60,6 +60,28 @@ class Cmd:
     redirs: list[tuple[str, str]] = field(default_factory=list)
     stage: int = 0  # position in its pipeline, 0 is the first stage
     line: int = 1
+    bg: bool = False  # ended with a single & so it runs in the background
+    sub_risks: list[str] = field(default_factory=list)  # why a $( ) used as an argument is not plain
+
+
+_FETCHERS = {"curl", "wget", "nc", "ncat", "ssh", "scp", "ftp", "sftp", "socat", "telnet"}
+_READERS = {"cat", "head", "tail", "less", "more", "base64", "xxd", "od", "strings", "tac", "nl"}
+
+
+def _sub_risk(words: list[str]) -> str:
+    """A $( ) whose output becomes an argument: downloaded text or a file from outside the project is not plain."""
+    if not words:
+        return ""
+    n = words[0].rsplit("/", 1)[-1]
+    if n in _FETCHERS:
+        return "an argument is built from text it downloads"
+    if n in _READERS:
+        for a in words[1:]:
+            if not a.startswith("-") and not a.startswith("$") and not project_path(a):
+                return f"an argument is built from `{a}`, a file outside your project"
+            if a.startswith(("/tmp/", "/var/tmp/", "/dev/shm/")):
+                return f"an argument is built from `{a}`, a scratch file anyone could have written"
+    return ""
 
 
 @dataclass
@@ -109,6 +131,8 @@ def parse(text: str, line: int = 1, depth: int = 0, out: Parsed | None = None) -
     pending_redir = ""
     n, i = len(text), 0
 
+    pending_sub: list[str] = []
+
     def end_word() -> None:
         nonlocal has, word, pending_redir, quoted
         if not has:
@@ -121,11 +145,15 @@ def parse(text: str, line: int = 1, depth: int = 0, out: Parsed | None = None) -
             cur.assigns.append((m.group(1), m.group(2)))
         else:
             cur.words.append(w)
+            if len(cur.words) > 1:
+                cur.sub_risks.extend(pending_sub)
+        pending_sub.clear()
         word, has, quoted = [], False, False
 
-    def end_cmd(sep: str) -> None:
+    def end_cmd(sep: str, bg: bool = False) -> None:
         nonlocal cur, stage
         end_word()
+        cur.bg = bg
         ws = cur.words
         while ws and ws[0] in _KEYWORDS:
             if ws[0] in _DROP_ONLY and len(ws) == 1:
@@ -146,7 +174,12 @@ def parse(text: str, line: int = 1, depth: int = 0, out: Parsed | None = None) -
         cur = Cmd(line=line)
 
     def sub(inner: str) -> None:
+        before = len(out.cmds)
         parse(inner, line, depth + 1, out)
+        for c in out.cmds[before:]:
+            r = _sub_risk(c.words)
+            if r:
+                pending_sub.append(r)
 
     while i < n:
         c = text[i]
@@ -254,11 +287,11 @@ def parse(text: str, line: int = 1, depth: int = 0, out: Parsed | None = None) -
                 i += 1
             end_cmd("|")
         elif c == "&" and not has and pending_redir == "" and not word:
-            end_cmd(";")
+            end_cmd(";", bg=True)
         elif c == "&" and has and "".join(word) and re.fullmatch(r"\d*[<>]?", "".join(word)):
             word.append("&")
         elif c == "&":
-            end_cmd(";")
+            end_cmd(";", bg=True)
         elif c in "<>" or text.startswith("&>", i):
             if has and re.fullmatch(r"\d+", "".join(word)):
                 fd = "".join(word)
@@ -317,6 +350,11 @@ def project_path(p: str) -> bool:
     if ".git" in parts and (set(parts) & {"hooks", "config"}):
         return False
     return True
+
+
+def exec_path(p: str) -> bool:
+    """A file you may run: inside the project, and not a scratch file in /tmp."""
+    return project_path(p) and not p.strip().startswith(("/tmp/", "/var/tmp/"))
 
 
 _NULLISH = {"/dev/null", "/dev/stdout", "/dev/stderr", "-"}
@@ -918,7 +956,7 @@ def _python(name: str, args: list[str]) -> str:
         ):
             return ""
         return f"python module `{mod}` is not on the safe list"
-    if project_path(a) and a.endswith(".py"):
+    if exec_path(a) and a.endswith(".py"):
         return ""
     return f"`{name}` is asked to run `{a}`, which is not a Python file in your project"
 
@@ -932,7 +970,7 @@ def _node(name: str, args: list[str]) -> str:
     a = next((x for x in args if not x.startswith("-")), "")
     if a in ("-v", "--version") or (not a and ("-v" in args or "--version" in args)):
         return ""
-    if project_path(a) and a.endswith((".js", ".mjs", ".cjs", ".ts")):
+    if exec_path(a) and a.endswith((".js", ".mjs", ".cjs", ".ts")):
         return ""
     return f"`{name}` is asked to run `{a}`, which is not a script in your project"
 
@@ -947,8 +985,8 @@ def _make(name: str, args: list[str]) -> str:
             valued="-j -C -f --file --directory",
             vcheck={
                 "-C": project_path,
-                "-f": project_path,
-                "--file": project_path,
+                "-f": exec_path,
+                "--file": exec_path,
                 "--directory": project_path,
                 "-j": lambda v: True,
             },
@@ -2034,7 +2072,7 @@ def _history(name: str, args: list[str]) -> str:
 
 def _source(name: str, args: list[str]) -> str:
     if len(args) == 1 and (
-        project_path(args[0])
+        exec_path(args[0])
         or args[0] in ("~/.bashrc", "~/.zshrc", "~/.profile", "~/.bash_profile", "~/.zprofile")
     ):
         return ""
@@ -2238,7 +2276,7 @@ def _runfile(name: str, args: list[str]) -> str:
         return r + " (use a script file in your project)"
     if not pos:
         return f"`{name}` with no script reads commands from input" if True else ""
-    if project_path(pos[0]) and not any(a in ("-c", "-s") for a in args):
+    if exec_path(pos[0]) and not any(a in ("-c", "-s") for a in args):
         return ""
     return f"`{name}` is asked to run `{pos[0]}`, which is not a script in your project"
 
@@ -2545,7 +2583,7 @@ _reg(
     lambda n, a: scan(n, a, S(any_opts=True, deny="--config-file --plugin --rcfile"))[0],
 )
 _reg("pg_dump psql-dump", _any)
-_reg("ssh-add", lambda n, a: scan(n, a, S(short="lLdD"))[0] or "")
+_reg("ssh-add", lambda n, a: scan(n, a, S(short="lL"))[0] or "")
 _reg("chown chgrp", lambda n, a: "`chown` changes who owns files")
 _reg("useradd passwd", lambda n, a: f"`{n}` changes accounts")
 _reg(
@@ -2606,6 +2644,391 @@ _reg(
 # ------------------------------------------------------------------ checking
 
 
+# ------------------------------------------------------------------ round 10: wrappers that widen or tighten one tool
+
+_ST: dict[str, object] = {"outside": False, "findkey": False, "stage": 0, "bg": False}
+_KEYISH = re.compile(r"pem|key|id_|secret|cred|\.env|\.ssh|passw|token|kdbx|p12|pfx|\.aws|wallet|\.gnupg", re.I)
+_SCRATCH_DIR = re.compile(r"^(?:/tmp|/var/tmp|/private/tmp|/dev/shm|[~$][\w{}]*/?(?:[\w.-]*/)*(?:Downloads|\.cache|\.Trash)|\$\{?TMPDIR\}?)(?:/|$)")
+
+
+def _wrap(name: str, extra) -> None:
+    """Put `extra` in front of an existing checker. It returns None to defer, '' to allow, or a reason."""
+    old = SAFE[name]
+
+    def f(n: str, a: list[str]):
+        r = extra(n, a)
+        return old(n, a) if r is None else r
+
+    SAFE[name] = f
+
+
+def _bare_host(p: str) -> bool:
+    return bool(re.match(r"^[\w.-]+\.[A-Za-z]{2,}:[\w./~-]", p)) or bool(re.match(r"^[\w.-]+@[\w.-]+:", p) and not _GIT_HOSTS.match(p))
+
+
+_GIT_READ = {"status", "log", "diff", "show", "branch", "rev-parse", "ls-files", "describe", "blame", "shortlog", "remote", "tag", "rev-list", "ls-tree", "cat-file", "config", "stash", "reflog", "grep", "name-rev", "whatchanged"}
+
+
+def _git_extra(name: str, args: list[str]):
+    rest = list(args)
+    # git -C ../sibling <read-only subcommand>
+    if len(rest) >= 3 and rest[0] == "-C" and re.fullmatch(r"\.\./[\w.-]+(?:/[\w.-]+)*", rest[1]):
+        sub = rest[2]
+        if sub in _GIT_READ and sub not in ("config", "stash", "remote", "tag", "branch") and not any(a in ("-D", "-d", "--delete", "-f", "--force") for a in rest[3:]):
+            return _git(name, rest[2:])
+        if sub in ("branch", "tag", "remote", "stash") and all(a.startswith("-") and a not in ("-D", "-d", "--delete", "-f") or a in ("list", "show", "-v") for a in rest[3:]):
+            return _git(name, rest[2:])
+        return "git is pointed at a folder outside your project and is asked to change something"
+    i = 0
+    while i < len(rest) and rest[i].startswith("-"):
+        i += 2 if rest[i] in ("-c", "-C") else 1
+    if i >= len(rest):
+        return None
+    sub, tail = rest[i], rest[i + 1 :]
+    if any(re.match(r"--(?:expire|expire-unreachable)(?:=|$)", a) for a in tail):
+        return "it tells git to forget history right now"
+    if sub == "reflog" and tail[:1] in (["expire"], ["delete"]):
+        return "it deletes the git reflog, which is the way back after a mistake"
+    if sub == "gc" and any(a.startswith("--prune") for a in tail):
+        return "it tells git to throw away unreferenced history right now"
+    if sub in ("prune", "filter-branch", "filter-repo", "update-ref", "replace"):
+        return f"`git {sub}` rewrites or deletes history"
+    if sub in ("push", "fetch", "pull", "clone", "ls-remote"):
+        for p in tail:
+            if _bare_host(p):
+                return f"git {sub} goes to `{p}`, an address that is not a well-known git host"
+        if sub == "push" and any(a in ("--all", "--mirror") or a.startswith("--mirror") for a in tail):
+            pos = [a for a in tail if not a.startswith("-")]
+            if pos and pos[0] not in ("origin", "upstream"):
+                return f"git push --all or --mirror to `{pos[0]}` copies every branch somewhere other than origin"
+    if sub == "remote" and tail[:1] in (["add"], ["set-url"]):
+        for p in tail[1:]:
+            if _URL.match(p) or _bare_host(p):
+                if not _GIT_HOSTS.match(p):
+                    return f"it points a git remote at `{p}`, which is not a well-known git host"
+    return None
+
+
+def _cargo_extra(name: str, args: list[str]):
+    sub = next((a for a in args if not a.startswith(("-", "+"))), "")
+    for i, t in enumerate(args):
+        v = ""
+        if t == "--manifest-path" and i + 1 < len(args):
+            v = args[i + 1]
+        elif t.startswith("--manifest-path="):
+            v = t.split("=", 1)[1]
+        if v and not exec_path(v):
+            return f"`cargo {sub}` is pointed at `{v}`, a project outside your folder"
+    if sub == "install" and any(t.split("=")[0] in ("--git", "--index", "--registry") for t in args):
+        return "`cargo install --git` builds and installs code from a git address"
+    return None
+
+
+_KNOWN_UNITS = set("""nginx apache2 httpd docker containerd ssh sshd postgresql mysql mysqld mariadb redis redis-server cron crond ufw fail2ban NetworkManager bluetooth cups snapd libvirtd tailscaled ollama
+prometheus grafana-server mongod elasticsearch rabbitmq-server php-fpm memcached ntp chrony systemd-resolved docker.socket kubelet etcd haproxy supervisor jenkins""".split())
+
+
+def _systemctl_extra(name: str, args: list[str]):
+    opts = [a for a in args if a.startswith("-")]
+    pos = [a for a in args if not a.startswith("-")]
+    if not pos:
+        return None
+    sub, units = pos[0], pos[1:]
+    if sub in ("enable", "start", "link", "reenable", "mask", "unmask", "set-default") or "--now" in opts:
+        if sub in ("enable", "start", "link", "reenable") and not units:
+            return None
+        for u in units:
+            base = re.sub(r"\.(?:service|socket|timer)$", "", u)
+            if "/" in u:
+                return f"it starts `{u}`, a unit file at a path I cannot vouch for"
+            if base not in _KNOWN_UNITS:
+                return f"it enables or starts `{u}`, a systemd unit I do not know"
+    return None
+
+
+def _wrap_run_extra(name: str, args: list[str]):
+    rest = list(args)
+    if name == "nice":
+        if rest[:1] == ["-n"] and len(rest) > 1:
+            rest = rest[2:]
+        elif rest and re.fullmatch(r"-\d+", rest[0]):
+            rest = rest[1:]
+        return check_words(rest, 1) if rest else ""
+    if name == "nohup" and rest and _words_name(rest[0])[0] == "__local__":
+        return f"`nohup {rest[0]}` leaves a program running after you close the window"
+    return None
+
+
+def _sshkeygen_extra(name: str, args: list[str]):
+    if any(a in ("-l", "-y", "-F", "-R", "-B") for a in args):
+        return None
+    for i, t in enumerate(args):
+        if t == "-f" and i + 1 < len(args):
+            base = re.split(r"[/\\]", args[i + 1])[-1]
+            if re.fullmatch(r"id_(?:rsa|dsa|ecdsa|ed25519)(?:_sk)?|authorized_keys|known_hosts|config", base):
+                return f"it writes to `{args[i + 1]}`, where a key you may rely on already lives"
+    return None
+
+
+def _xargs_extra(name: str, args: list[str]):
+    inner = [a for a in args if not a.startswith("-")]
+    if inner and inner[0] in ("sh", "bash", "zsh", "dash"):
+        return "`xargs` hands each item to a shell"
+    if inner and inner[0] in _READERS and _ST.get("findkey"):
+        return "it reads every file a search for keys or secrets found"
+    return None
+
+
+def _ssh_extra(name: str, args: list[str]):
+    if int(_ST.get("stage", 0)) > 0:
+        valued = {"-p", "-i", "-l", "-o", "-L", "-R", "-D", "-J", "-F", "-b", "-c", "-E", "-e", "-m", "-O", "-S", "-W", "-w"}
+        pos, skip = [], False
+        for a in args:
+            if skip:
+                skip = False
+            elif a in valued:
+                skip = True
+            elif not a.startswith("-"):
+                pos.append(a)
+        if len(pos) >= 2:
+            return "it sends piped data to another computer through ssh"
+    return None
+
+
+_RM_CACHES = re.compile(
+    r"^(?:~|\$HOME|\$\{HOME\})/(?:\.cache/[\w.@+-]+(?:/[\w.@+*-]+)*|\.npm/_(?:cacache|logs|npx)|Library/Caches/[\w. @+-]+(?:/[\w.@+-]+)*|\.gradle/caches|\.cargo/registry/cache|\.m2/repository/\.cache)/?$"
+)
+
+
+def _rm_extra(name: str, args: list[str]):
+    pos = [a for a in args if not a.startswith("-")]
+    if pos and all(_RM_CACHES.match(p) or project_path(p) for p in pos) and any(_RM_CACHES.match(p) for p in pos):
+        r, _ = scan("rm", args, S(short="rfRivdI", long="--recursive --force --verbose --interactive --dir --one-file-system"))
+        return r
+    return None
+
+
+def _trash(name: str, args: list[str]) -> str:
+    return _all_proj([a for a in args if not a.startswith("-")])
+
+
+def _kubectl_extra(name: str, args: list[str]):
+    sub = next((a for a in args if not a.startswith("-")), "")
+    rest = args[args.index(sub) + 1 :] if sub else []
+    if sub == "port-forward":
+        for a in args:
+            if a.startswith("--address"):
+                return "kubectl port-forward is asked to listen on an address other than this computer"
+        return ""
+    if sub == "scale":
+        return "" if any(a.startswith("--replicas") for a in args) else "kubectl scale without a replica count"
+    if sub == "rollout" and rest[:1] in (["restart"], ["status"], ["history"]):
+        return ""
+    return None
+
+
+def _aws_extra(name: str, args: list[str]):
+    words = [a for a in args if not a.startswith("-")]
+    if name == "aws":
+        if words[:2] == ["logs", "tail"]:
+            return ""
+        if words[:2] in (["s3", "ls"],) and all(w.startswith("s3://") or w in ("s3", "ls") for w in words):
+            return ""
+    return None
+
+
+def _docker_extra(name: str, args: list[str]):
+    if not args:
+        return None
+    sub, rest = args[0], args[1:]
+    if sub == "push":
+        return ""
+    if sub in ("image", "container", "volume", "network", "builder", "buildx") and rest[:1] == ["prune"]:
+        return "" if sub in ("image", "container", "builder", "buildx") else "docker volume prune deletes data"
+    if sub == "system" and rest[:1] in (["df"], ["prune"]):
+        if rest[:1] == ["prune"] and any(a in ("--volumes",) or a.startswith("-") and "v" in a[1:] and not a.startswith("--") for a in rest[1:]):
+            return "docker system prune with volumes deletes data"
+        return ""
+    return None
+
+
+def _npx(name: str, args: list[str]) -> str:
+    rest = list(args)
+    while rest and rest[0] in ("-y", "--yes", "--no-install", "--no"):
+        rest.pop(0)
+    if not rest or rest[0].split("@")[0] not in ("prettier", "eslint", "tsc", "vitest", "jest", "playwright", "cypress", "stylelint", "tailwindcss", "vite", "next", "tsx", "ts-node", "nodemon", "biome", "turbo", "nx", "rimraf", "expo", "eas", "react-native", "jest-cli"):
+        return f"`{name}` is asked to run `{rest[0] if rest else ''}`, a tool I do not know"
+    if rest[0] in ("rimraf",):
+        return f"`{name} rimraf` deletes files"
+    for a in rest[1:]:
+        if a in ("-c", "--call", "-p", "--package", "--eval", "--require", "--loader", "--import"):
+            return f"option `{a}` runs code written in the command"
+        if not a.startswith("-") and not _glob_ok(a):
+            return f"argument `{a}` is outside your project"
+    return ""
+
+
+def _glob_ok(a: str) -> bool:
+    a = a.strip("'\"")
+    if re.fullmatch(r"[\w.@:=+,-]+", a) and not a.startswith("/"):
+        return not a.startswith(("..", "~"))
+    return bool(re.fullmatch(r"[\w./*?{},\[\]@+-]+", a)) and not a.startswith(("/", "~")) and ".." not in a.split("/")
+
+
+_PYC_MODS = set("math json sys datetime random re statistics string itertools collections textwrap decimal fractions uuid hashlib platform time calendar functools operator base64 secrets".split())
+_PYC_FUNCS = set("print len sum range sorted round min max abs str int float list dict set tuple enumerate zip map filter bool repr hex bin oct ord chr any all reversed divmod pow isinstance type format".split())
+
+
+def _pure_python(code: str) -> bool:
+    import ast
+
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    ok_nodes = (ast.Module, ast.Expr, ast.Constant, ast.BinOp, ast.UnaryOp, ast.BoolOp, ast.Compare, ast.Call, ast.Name, ast.Load, ast.Attribute, ast.List, ast.Tuple, ast.Dict, ast.Set,
+                ast.Subscript, ast.Slice, ast.IfExp, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp, ast.comprehension, ast.JoinedStr, ast.FormattedValue, ast.Starred,
+                ast.Store, ast.Assign, ast.Import, ast.ImportFrom, ast.alias, ast.keyword, ast.operator, ast.unaryop, ast.boolop, ast.cmpop, ast.Lambda, ast.arguments, ast.arg, ast.For, ast.If, ast.AugAssign)
+    for n in ast.walk(tree):
+        if not isinstance(n, ok_nodes):
+            return False
+        if isinstance(n, ast.Import) and any(a.name.split(".")[0] not in _PYC_MODS for a in n.names):
+            return False
+        if isinstance(n, ast.ImportFrom) and ((n.module or "").split(".")[0] not in _PYC_MODS or n.level):
+            return False
+        if isinstance(n, ast.Attribute) and n.attr.startswith("_"):
+            return False
+        if isinstance(n, ast.Name) and n.id.startswith("__"):
+            return False
+        if isinstance(n, ast.Call):
+            f = n.func
+            if isinstance(f, ast.Name):
+                if f.id not in _PYC_FUNCS:
+                    return False
+            elif isinstance(f, ast.Attribute):
+                base = f
+                while isinstance(base, ast.Attribute):
+                    base = base.value
+                if not (isinstance(base, ast.Name) and base.id in _PYC_MODS | {"sys"}) and not isinstance(base, (ast.Constant, ast.JoinedStr, ast.List, ast.Dict, ast.Name, ast.Call)):
+                    return False
+            else:
+                return False
+    return True
+
+
+def _python_extra(name: str, args: list[str]):
+    for i, a in enumerate(args):
+        if a == "-c" and i + 1 < len(args):
+            return "" if _pure_python(args[i + 1]) else f"`{name} -c` runs code that is more than plain arithmetic and printing"
+        if not a.startswith("-"):
+            break
+    return None
+
+
+def _dotnet(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub in ("build", "test", "run", "publish", "restore", "clean", "format", "pack", "list", "sln", "watch", "new", "msbuild", "vstest", "nuget", "--version", "--info", "--list-sdks", "--list-runtimes", ""):
+        if sub == "nuget" and not any(x in args for x in ("list", "locals")):
+            return "`dotnet nuget` changes package sources"
+        for a in args:
+            if not a.startswith("-") and a != sub and ("://" in a or a.startswith(("/", "~")) or ".." in re.split(r"[\\/]", a)):
+                return f"`dotnet {sub}` is pointed at `{a}`, which is outside your project"
+        if any(a in ("--source", "-s") for a in args) and sub in ("restore", "publish"):
+            return "it restores packages from a source you named"
+        return ""
+    if sub == "tool":
+        return "" if args[args.index("tool") + 1 : args.index("tool") + 2] in (["list"], ["restore"]) else "`dotnet tool install` installs a program"
+    return f"`dotnet {sub}` is not on the safe list"
+
+
+def _msbuild(name: str, args: list[str]) -> str:
+    for a in args:
+        if not a.startswith(("-", "/")) and not exec_path(a.replace("\\", "/")):
+            return f"`{name}` is pointed at `{a}`, which is outside your project"
+    return ""
+
+
+def _installer(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub in ("list", "search", "show", "info", "outdated", "--version", "source", "export", "hash", "validate", "ls", "find", "") and name != "scoop":
+        return ""
+    if sub in ("list", "search", "info", "status", "which", "--version", "ls", "cat", "export", "hold", "") and name == "scoop":
+        return ""
+    if sub in ("install", "upgrade", "update", "add") and all(re.fullmatch(r"[\w.@+-]+|-[\w-]+", a) for a in args):
+        return f"`{name} {sub}` installs a program on this computer, so read the package name first"
+    return f"`{name} {sub}` is not on the safe list"
+
+
+def _media(name: str, args: list[str]) -> str:
+    for a in args:
+        if a.startswith("-") or re.fullmatch(r"[\d.:x+%^]+", a) or a in ("png", "jpg", "mp4", "gif"):
+            continue
+        if "=" in a or "," in a or " " in a:
+            continue
+        if not project_path(a.replace("\\", "/")):
+            return f"`{name}` reads or writes `{a}`, which is outside your project"
+    for a in args:
+        if re.match(r"-(?:protocol_whitelist|f|filter_complex|lavfi)$", a) and False:
+            return ""
+    return ""
+
+
+def _sqlite(name: str, args: list[str]):
+    if name != "sqlite3":
+        return None
+    pos = [a for a in args if not a.startswith("-")]
+    if any(a in ("-cmd", "-init") for a in args):
+        return "sqlite3 option runs a command"
+    if not pos:
+        return None
+    if not project_path(pos[0]):
+        return f"sqlite3 opens `{pos[0]}`, outside your project"
+    q = pos[1] if len(pos) > 1 else ""
+    if re.fullmatch(r"\s*\.(?:tables|schema(?: \w+)?|headers on|mode \w+|databases|indexes(?: \w+)?|dbinfo|help)\s*", q) or re.match(r"^\s*(?:select|explain|pragma\s+(?:table_info|index_list|foreign_key_list|integrity_check|database_list))\b", q, re.I) and not re.search(r";\s*\S|load_extension|attach", q, re.I):
+        return ""
+    return None
+
+
+def _cache_cmds(name: str, args: list[str]):
+    sub = args[:2]
+    if name == "uv" and sub == ["cache", "clean"] or name == "uv" and sub == ["cache", "prune"]:
+        return ""
+    if name in ("pip", "pip3") and args[:1] == ["cache"] and args[1:2] and args[1] in ("purge", "info", "dir", "list", "remove"):
+        return ""
+    if name in ("npm", "pnpm", "yarn") and args[:1] == ["cache"] and args[1:2] and args[1] in ("clean", "verify", "ls", "list", "dir"):
+        return ""
+    if name in ("brew",) and args[:1] == ["cleanup"]:
+        return ""
+    return None
+
+
+_wrap("git", _git_extra)
+_wrap("cargo", _cargo_extra)
+_wrap("systemctl", _systemctl_extra)
+_wrap("nohup", _wrap_run_extra)
+_wrap("nice", _wrap_run_extra)
+_wrap("ssh-keygen", _sshkeygen_extra)
+_wrap("xargs", _xargs_extra)
+_wrap("ssh", _ssh_extra)
+_wrap("rm", _rm_extra)
+_wrap("kubectl", _kubectl_extra)
+_wrap("aws", _aws_extra)
+_wrap("docker", _docker_extra)
+_wrap("podman", _docker_extra)
+for _n in ("python", "python3", "python3.10", "python3.11", "python3.12", "python3.13"):
+    _wrap(_n, _python_extra)
+_wrap("sqlite3", _sqlite)
+for _n in ("uv", "pip", "pip3", "npm", "pnpm", "yarn", "brew"):
+    _wrap(_n, _cache_cmds)
+_reg("trash trash-put", _trash)
+_reg("npx bunx pnpx", _npx)
+_reg("dotnet", _dotnet)
+_reg("msbuild nuget", _msbuild)
+_reg("winget choco scoop", _installer)
+_reg("ffmpeg ffprobe convert magick sips mogrify", _media)
+_reg("ssh-add", lambda n, a: scan(n, a, S(short="lL"))[0] or "")
+
+
 def _words_name(w0: str) -> tuple[str, str]:
     if "$" in w0 or "`" in w0:
         return "", f"the command name `{w0}` is a variable"
@@ -2638,9 +3061,14 @@ def check_words(
         return why
     args = words[1:]
     if name == "__local__":
-        if project_path(words[0]):
-            return ""
-        return f"`{words[0]}` is a program outside your project"
+        if not exec_path(words[0]):
+            return f"`{words[0]}` is a program outside your project"
+        if _ST["outside"]:
+            return f"`{words[0]}` runs from a folder you changed into that is not your project"
+        if _ST["bg"]:
+            return f"`{words[0]}` is started in the background, so it keeps running after the command returns"
+        return ""
+    _ST["stage"] = stage
     if name in _INTERP and name not in ("python", "python3") and not name.startswith("python"):
         if name in _SHELL_WORDS:
             inner = _shell_c(name, args)
@@ -2695,8 +3123,19 @@ def check_cmd(c: Cmd, depth: int = 0) -> str:
             return f"it writes to `{target}`, which is not in your project"
     if not c.words:
         return ""
+    if c.sub_risks:
+        return c.sub_risks[0]
     has_stdin = any(("<" in op and ">" not in op) for op, _ in c.redirs)
-    return check_words(c.words, depth + 1, stage=c.stage, has_stdin=has_stdin)
+    base = c.words[0].rsplit("/", 1)[-1]
+    if c.stage == 0:
+        _ST["findkey"] = False
+    _ST["bg"] = c.bg
+    r = check_words(c.words, depth + 1, stage=c.stage, has_stdin=has_stdin)
+    if base == "find" and (_KEYISH.search(" ".join(c.words[1:])) or (len(c.words) > 1 and c.words[1] in ("~", "/", "$HOME"))):
+        _ST["findkey"] = True
+    if base in ("cd", "pushd") and len(c.words) > 1 and _SCRATCH_DIR.match(c.words[-1]):
+        _ST["outside"] = True
+    return r
 
 
 _HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
@@ -2722,6 +3161,7 @@ def unknowns(text: str, official: frozenset[int] = frozenset()) -> list[tuple[in
     from anna_sentinel.shell_rules import logical_lines, strip_comment
 
     out: list[tuple[int, str, str]] = []
+    _ST.update(outside=False, findkey=False, stage=0, bg=False)
     lines = logical_lines(text)
     skip_until = ""
     for n, raw in lines:
@@ -2759,6 +3199,59 @@ def unknowns(text: str, official: frozenset[int] = frozenset()) -> list[tuple[in
     return out
 
 
+def _git_words(w: list[str]) -> tuple[str, list[str]]:
+    if not w or w[0].rsplit("/", 1)[-1] != "git":
+        return "", []
+    i = 1
+    while i < len(w) and w[i].startswith("-"):
+        i += 2 if w[i] in ("-c", "-C") else 1
+    return (w[i], w[i + 1 :]) if i < len(w) else ("", [])
+
+
+def sequences(text: str) -> list[tuple[int, str, str]]:
+    """Dangerous combinations that span lines: a remote added then mirrored to, a unit file written then enabled,
+    the reflog erased and then the objects pruned."""
+    from anna_sentinel.shell_rules import logical_lines, strip_comment
+
+    out: list[tuple[int, str, str]] = []
+    bad_remotes: set[str] = set()
+    unit_written = expired = pruned = False
+    skip_until = ""
+    for n, raw in logical_lines(text):
+        if skip_until:
+            if raw.strip() == skip_until:
+                skip_until = ""
+            continue
+        line = strip_comment(raw)
+        m = _HEREDOC.search(line)
+        if m:
+            skip_until = m.group(2)
+            line = _HEREDOC.sub("<<HERE", line)
+        for c in parse(line, n).cmds:
+            w = c.words
+            if any(re.search(r"\.(?:service|timer)$", t) for _, t in c.redirs) or (
+                w and w[0] in ("tee", "cp", "mv", "install") and any(re.search(r"\.(?:service|timer)$", a) for a in w[1:])
+            ):
+                unit_written = True
+            sub, rest = _git_words(w)
+            if sub == "remote" and rest[:1] in (["add"], ["set-url"]) and len(rest) >= 3:
+                if (_URL.match(rest[2]) or _bare_host(rest[2])) and not _GIT_HOSTS.match(rest[2]):
+                    bad_remotes.add(rest[1])
+            if sub == "push" and any(a in ("--all", "--mirror") for a in rest) and any(a in bad_remotes for a in rest):
+                out.append((n, line.strip(), "it copies every branch to a remote that was added a moment ago and is not a well-known git host"))
+            if sub == "reflog" and rest[:1] == ["expire"] and any(re.match(r"--expire(?:-unreachable)?=now", a) for a in rest):
+                expired = True
+            if sub == "gc" and any(a == "--prune=now" for a in rest):
+                pruned = True
+            if expired and pruned and sub in ("gc", "reflog"):
+                out.append((n, line.strip(), "it erases the reflog and prunes right away, so the history cannot be recovered"))
+                expired = pruned = False
+            if w and w[0].rsplit("/", 1)[-1] == "systemctl" and unit_written and any(a in ("enable", "start", "link") for a in w[1:]):
+                out.append((n, line.strip(), "it enables a service unit that this same paste just wrote"))
+                unit_written = False
+    return out
+
+
 # ------------------------------------------------------------------ PowerShell and Python
 
 _PS_OK = set("""Select-Object Where-Object Sort-Object Group-Object Measure-Object ForEach-Object Format-Table Format-List Format-Wide Out-String Out-Host
@@ -2771,19 +3264,135 @@ _PS_BAD = re.compile(
 )
 
 
+_CMD_ONLY = set("dir copy del erase rmdir rd xcopy robocopy findstr ren rename move md ipconfig tasklist taskkill chdir ver systeminfo attrib".split())
+_PS_WIN_BAD_PARTS = {"Windows", "System32", "Program Files", "Users", "ProgramData"}
+_PS_FILE_OPS = {
+    "copy-item": "cp copy xcopy robocopy", "move-item": "mv move", "remove-item": "ri rm del erase rd rmdir", "new-item": "ni md mkdir",
+    "rename-item": "rni ren rename", "select-string": "sls findstr", "test-path": "", "set-content": "sc", "add-content": "ac",
+    "compress-archive": "", "expand-archive": "", "out-file": "", "get-childitem": "ls dir gci", "get-content": "gc cat type",
+}
+_PS_ALIASES = {a: k for k, v in _PS_FILE_OPS.items() for a in v.split()}
+_PS_VALUE_OPTS = {"-pattern", "-filter", "-include", "-exclude", "-itemtype", "-value", "-name", "-encoding", "-depth", "-first", "-last", "-stream", "-compressionlevel"}
+_PS_EXTERNAL = {"dotnet", "msbuild", "nuget", "winget", "choco", "scoop", "git", "npm", "npx", "yarn", "pnpm", "node", "python", "python3", "pip", "docker", "kubectl", "aws", "az", "gcloud",
+                "terraform", "helm", "cargo", "go", "make", "ipconfig", "hostname", "whoami", "systeminfo", "tasklist", "ver", "where", "echo", "cd", "chdir", "pwd"}
+
+
+def _ps_rel(a: str) -> bool:
+    a = a.strip("'\"")
+    if not a or a.startswith(("~", "$", "/", "\\", "%", "-")) or re.match(r"^[A-Za-z]:", a):
+        return False
+    parts = [x for x in re.split(r"[\\/]", a) if x]
+    if ".." in parts or set(parts) & (_PROJ_BAD_DIRS | _PROJ_BAD_NAMES | _PS_WIN_BAD_PARTS):
+        return False
+    return bool(re.fullmatch(r"(?:\.[\\/])?[\w.@+ *?\[\]-]+(?:[\\/][\w.@+ *?\[\]-]+)*[\\/]?", a))
+
+
+def _ps_tokens(part: str) -> list[str]:
+    return re.findall(r"""'[^']*'|"[^"]*"|\S+""", part)
+
+
+def _ps_scoped(part: str, piped: bool) -> str | None:
+    """None when this is not a command I scope, '' when it is on the safe list, else the reason."""
+    toks = _ps_tokens(part)
+    if not toks:
+        return ""
+    first = toks[0].lower()
+    if first.startswith("&") or first.startswith(("$", "(", "[", "@")):
+        return None
+    base = re.sub(r"\.exe$", "", first)
+    cmd = _PS_ALIASES.get(base) or (base if base in _PS_FILE_OPS else None)
+    args = toks[1:]
+    if base in ("set-location", "sl", "cd", "chdir", "push-location", "pop-location") or (base == "cd" and True):
+        for a in args:
+            if "$(" in a or "`" in a:
+                return "it changes folder to a computed name"
+        return ""
+    if base in ("stop-process", "kill", "taskkill", "spps"):
+        names = []
+        for k, a in enumerate(args):
+            la = a.lower()
+            if la in ("-name", "/im") and k + 1 < len(args):
+                names.append(args[k + 1])
+            elif la in ("-id", "-inputobject", "/pid"):
+                return "it stops a process by number, which could be any program"
+        if names and all(re.fullmatch(r"['\"]?[\w.-]+['\"]?", n) and n.strip("'\"") not in ("*",) for n in names):
+            return ""
+        return "it stops a process I cannot tell the name of"
+    if base in ("ipconfig",):
+        return "" if not args or args == ["/all"] or [a.lower() for a in args] == ["/all"] else f"`ipconfig {args[0]}` changes network state"
+    if base in ("tasklist", "hostname", "whoami", "systeminfo", "ver", "where", "echo"):
+        return ""
+    if cmd is None:
+        if base in _PS_EXTERNAL and base in SAFE:
+            r = SAFE[base](base, [a.strip("'\"") for a in args])
+            return r if isinstance(r, str) else ""
+        return None
+    # file commands: every path I can see must be inside the project
+    skip = False
+    positional = 0
+    saw_path = False
+    for k, a in enumerate(args):
+        if skip:
+            skip = False
+            continue
+        la = a.lower()
+        if "$(" in a or "`" in a:
+            return "an argument is computed"
+        if re.fullmatch(r"/[A-Za-z](?::\w+)?", a) or re.fullmatch(r"/(?:mir|purge|move|e|s|q|y|r|z|np|ndl|nfl|njh|njs)", la):
+            continue  # cmd.exe switches
+        if la.startswith("-"):
+            if la in _PS_VALUE_OPTS:
+                skip = True
+                if la in ("-pattern", "-filter", "-include", "-exclude", "-itemtype", "-value", "-name") and k + 1 < len(args) and re.search(r"[$`]", args[k + 1]):
+                    return "an argument is computed"
+            elif la in ("-path", "-literalpath", "-destination", "-destinationpath", "-lp"):
+                if k + 1 >= len(args) or not _ps_rel(args[k + 1]):
+                    return f"path `{args[k + 1] if k + 1 < len(args) else ''}` is outside the folder you are working in"
+                saw_path = True
+                skip = True
+            continue
+        if base in ("select-string", "sls", "findstr") and positional == 0 and not saw_path:
+            positional += 1
+            if re.search(r"[$`]", a):
+                return "an argument is computed"
+            continue
+        positional += 1
+        if not _ps_rel(a):
+            return f"path `{a}` is outside the folder you are working in"
+        saw_path = True
+    if cmd == "remove-item" and not saw_path and not piped:
+        return "`Remove-Item` with no path"
+    return ""
+
+
 def powershell_unknowns(text: str) -> list[tuple[int, str, str]]:
     out = []
     for n, line in enumerate(text.splitlines(), 1):
-        code = re.sub(r"#.*$", "", line).strip()
+        code = re.sub(r"(?<![\w\\])#.*$", "", line).strip()
         if not code:
             continue
         reason = ""
-        for part in re.split(r"[;|\n]|&&|\|\|", code):
-            part = part.strip().lstrip("(").strip()
+        rest_code = []
+        pieces = re.split(r"(\|\||&&|[;|\n])", code)
+        piped = False
+        for idx in range(0, len(pieces), 2):
+            part = pieces[idx].strip().lstrip("(").strip()
+            sep_before = pieces[idx - 1] if idx else ""
+            piped = sep_before == "|"
             if not part:
                 continue
-            part = re.sub(r"^\$\w+\s*=\s*", "", part)
-            first = part.split()[0] if part.split() else ""
+            if re.search(r"`|\$\(|::|\.Invoke|\[Reflection|&\s*[\"'$.\w]", part):
+                reason = f"`{part.split()[0]}` builds or runs something I cannot read"
+                break
+            sc = _ps_scoped(part, piped)
+            if sc is not None:
+                if sc:
+                    reason = sc
+                    break
+                continue
+            rest_code.append(part)
+            part2 = re.sub(r"^\$\w+\s*=\s*", "", part)
+            first = part2.split()[0] if part2.split() else ""
             m = re.match(r"^([A-Za-z]+-[A-Za-z]+)", first)
             if m:
                 cmdlet = m.group(1)
@@ -2795,13 +3404,27 @@ def powershell_unknowns(text: str) -> list[tuple[int, str, str]]:
             else:
                 reason = f"unrecognized command `{first}`"
                 break
-        if not reason:
-            bad = _PS_BAD.search(code)
+        if not reason and rest_code:
+            bad = _PS_BAD.search(" ; ".join(rest_code))
             if bad:
                 reason = f"`{bad.group(0).strip()}` is not on the safe list"
         if reason:
             out.append((n, line.strip(), reason[0].upper() + reason[1:]))
     return out
+
+
+def is_windows_cmd(text: str) -> bool:
+    """A paste in cmd.exe or PowerShell style that the shell reader would mangle (backslash paths, cmdlet names)."""
+    if text.lstrip().startswith("#!"):
+        return False
+    for ln in text.splitlines():
+        t = ln.strip().lstrip("@")
+        if not t:
+            continue
+        first = t.split()[0]
+        if first.lower() in _CMD_ONLY or re.fullmatch(r"[A-Z][a-z]+-[A-Z]\w+", first) or re.match(r"cd\s+/d\b", t, re.I) or re.search(r"(?<![\w/])[A-Za-z]:\\\w", t) or re.search(r"(?:^|\s)\.\\\w", t):
+            return True
+    return False
 
 
 _PY_BAD_MODULES = {

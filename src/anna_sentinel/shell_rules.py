@@ -427,10 +427,25 @@ def official_spoofed(text: str) -> bool:
                 return True
             if nxt == "--" and any(re.match(r"[\"']?(?:/tmp/|/dev/shm/|/var/tmp/|\.{1,2}/|https?:|\$\(|`)", x) for x in args[i + 2:]):
                 return True  # arguments that point the installer at a file or address under the attacker's control
+            if nxt == "--" and _host_args(args[i + 2:]):
+                return True  # a host or mirror handed to the installer
             continue
         if a0.startswith("-"):
             continue
         return True  # a file handed to the shell, including one saved from the download
+    return False
+
+
+_HOSTFLAG = re.compile(r"--?(?:mirror|host|registry|proxy|index|repo|repository|url|server|source|endpoint|base-?url|channel|dist)\b", re.IGNORECASE)
+
+
+def _host_args(args: list[str]) -> bool:
+    for k, a in enumerate(args):
+        a = a.strip("\"'")
+        if _HOSTFLAG.match(a) and (k + 1 < len(args) or "=" in a):
+            return True
+        if not a.startswith("-") and re.fullmatch(r"(?:[\w-]+\.)+[A-Za-z]{2,}(?::\d+)?", a) and not re.fullmatch(r"[\d.]+", a):
+            return True
     return False
 
 

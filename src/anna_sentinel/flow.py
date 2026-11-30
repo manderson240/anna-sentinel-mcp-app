@@ -317,6 +317,12 @@ def destroy_in_tokens(toks: list[str]) -> str:
         t0 == "find"
         and args
         and _core(args[0])
+        and not (
+            re.search(r"/(?:Downloads|\.cache)/?$", args[0])
+            and "-delete" in low
+            and ("-name" in low or "-iname" in low)
+            and any(x in low for x in ("-mtime", "-atime", "-ctime", "-mmin"))
+        )
         and (
             "-delete" in low
             or ("-exec" in low and any(x in low for x in ("rm", "shred", "unlink")))
