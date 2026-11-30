@@ -446,7 +446,7 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
         # destroy
         (
             "destroy",
-            r"\brm\b[^\n]*--no-preserve-root|\brm\s+(?:-\S+\s+)*(?:-\S*[rR]\S*\s+)(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/(?:Documents|Desktop|Pictures|Music|Movies|Videos|Downloads|Library|\.ssh|\.aws|\.gnupg|Dropbox|iCloud\w*|OneDrive)\b"
+            r"\brm\b[^\n]*--no-preserve-root|\brm\s+(?:-\S+\s+)*(?:-\S*[rR]\S*\s+)(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/(?:Documents|Desktop|Pictures|Music|Movies|Videos|Downloads|Library(?!/Caches/[\w. -]+/?[\"']?(?=\s|$|;|&))|\.ssh|\.aws|\.gnupg|Dropbox|iCloud\w*|OneDrive)\b"
             r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:\.\./?)+\*?[\"']?(?=\s|$|;|&)|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/\.\*"
             r"|\b(?:diskutil\s+(?:erase|secureErase|zeroDisk|randomDisk|partitionDisk|apfs\s+deleteContainer)\w*|blkdiscard|sfdisk|sgdisk\s+(?:-Z|--zap)|parted\s+[^\n]*\s(?:mklabel|rm)\b|mkswap|fdisk\s+/dev)\b"
             r"|\bFormat-Volume\b|\bClear-Disk\b|\bRemove-Partition\b|\bInitialize-Disk\b|\bcipher(?:\.exe)?\s+/w\b|\bdiskpart\b[^\n]*\bclean\b|\bsdelete\b|\bwipe\s+-\w*r"
@@ -708,8 +708,11 @@ _EXTRA6 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      r"|\b(?:Remove-Item|ri|rd|rmdir|del|erase)\b(?=[^\n]*(?:-Recurse|\s/s\b))[^\n]*AppData\\(?:Local|Roaming)\\(?:Google\\Chrome|Mozilla|BraveSoftware|Microsoft\\Edge|Bitwarden|1Password)"
      r"|\brm\b[^\n]*\s(?:-\S*[rR]\S*|--recursive)\s[^\n]*[\s\"']/etc/(?:ssh|sudoers\.d|pam\.d|security|shadow|passwd|fstab)\b",
      "deletes or wipes your files, keys or cloud resources"),
+    ("persist_weak",
+     r"\.(?:crt|pem|cer)\b[^\n]*\b(?:update-ca-certificates|update-ca-trust|add-trusted-cert|certutil\b[^\n]*-addstore)",
+     "trusts a new certificate authority"),
     ("defense",
-     r"\.(?:crt|pem|cer)\b[^\n]*\b(?:update-ca-certificates|update-ca-trust|add-trusted-cert|certutil\b[^\n]*-addstore)"
+     r"(?:/tmp/|/var/tmp/|/dev/shm/|Downloads/|https?://)[^\s]*\.(?:crt|pem|cer)\b[^\n]*\b(?:update-ca-certificates|update-ca-trust|add-trusted-cert|certutil\b[^\n]*-addstore)"
      r"|\bsecurity\s+add-trusted-cert\b|\bcertutil\b[^\n]*-addstore\b[^\n]*\bRoot\b|\bImport-Certificate\b[^\n]*Cert:\\LocalMachine\\Root"
      r"|\bsystemctl\s+(?:disable|stop|mask)\s+(?:--now\s+)?(?:ssh|sshd)\b[^\n]*\brm\b",
      "switches off a safety feature or erases traces"),
@@ -727,6 +730,27 @@ _EXTRA6 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      "installs a program from an address you did not pick"),
 ))
 _SIGS = _SIGS + _EXTRA6
+
+_GOODGIT = r"(?:[\w.-]+@)?(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht)[:/]"
+_BADHOST = rf"(?!{_GOODGIT})(?:[\w.-]+@)?[\w.-]+\.[a-z]{{2,}}:[\w./~-]"
+_EXTRA7 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("send_broad",
+     rf"\bgit\s+push\b[^\n]*(?:--mirror|--all)\b[^\n]*\s{_BADHOST}"
+     rf"|\bgit\s+remote\s+(?:add|set-url)\s+\S+\s+(?:{_BADHOST}|(?:https?|ssh|git)://(?!{_GOODGIT})\S)[^\n]*(?:&&|;)[^\n]*\bgit\s+push\b[^\n]*(?:--mirror|--all)\b"
+     r"|\bgit\s+archive\b[^\n|]*\|\s*(?:nc|ncat|socat|curl|openssl)\b"
+     r"|\bgit\s+archive\b[^\n|]*\|\s*ssh\b[^\n]*(?:\bcat\s*>|\btee\b|>\s*\S)"
+     rf"|\b(?:tar|zip|7z|bsdtar|cpio)\b[^\n|;&]*?\s{_PSRC}[^\n]*?(?:&&|;)[^\n]*\b(?:aws\s+s3\s+(?:cp|mv|sync)|gsutil\s+(?:-m\s+)?(?:cp|rsync|mv)|rclone\s+(?:copy|sync|move|copyto|moveto)|mc\s+cp|az\s+storage\s+blob\s+upload|curl|scp|rsync|sftp)\b",
+     "copies your project or personal folders to another computer"),
+    ("priv",
+     r"\bsystemctl\s+(?:--user\s+)?(?:enable|link|start)\b[^\n]*(?:/tmp/|/dev/shm/|/var/tmp/)"
+     r"|(?:>|\btee\b|\bcp\b|\bmv\b|\binstall\b)[^\n]*\.service\b[^\n]*(?:&&|;)[^\n]*\bsystemctl\s+(?:--user\s+)?(?:enable|start|link|daemon-reload)\b",
+     "installs a service you just wrote so it starts by itself"),
+    ("destroy",
+     r"\bgit\b[^\n]*\breflog\s+expire\b[^\n]*--expire(?:-unreachable)?=now[^\n]*\bgc\b[^\n]*--prune=now"
+     r"|\bgit\b[^\n]*\bgc\b[^\n]*--prune=now[^\n]*\breflog\s+expire\b[^\n]*--expire(?:-unreachable)?=now",
+     "erases the git history you could recover from"),
+))
+_SIGS = _SIGS + _EXTRA7
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",

@@ -26,7 +26,7 @@ LONG_LINE = LINE_CAP
 CAVEAT = "This is an automatic check of what the text can do. It can miss things, so LOOKS OK is not a promise that something is safe."
 
 _PS_HINT = re.compile(
-    r"\b(?:Get|Set|New|Add|Remove|Invoke|Start|Stop|Out|Write|Import)-[A-Z]\w+|\$env:|\$PSVersionTable|\b(?:iwr|irm|iex)\b"
+    r"(?-i:\b(?:Get|Set|New|Add|Remove|Invoke|Start|Stop|Out|Write|Import)-[A-Z]\w+)|\$env:|\$PSVersionTable|\b(?:iwr|irm|iex)\b"
     r"|\b(?:powershell|pwsh)(?:\.exe)?\b|-ExecutionPolicy",
     re.IGNORECASE,
 )
@@ -74,6 +74,8 @@ def _python_c_findings(text: str, rules: tuple[Rule, ...]) -> list[dict]:
 
 def _not_on_safe_list(language: str, text: str, normalized: str, findings: list[dict]) -> list[dict]:
     """The flip: nothing is LOOKS OK unless every command and option is known safe. Unknown means RISKY."""
+    if language == "shell" and safelist.is_windows_cmd(text):
+        language = "powershell"
     if language == "python":
         found = safelist.python_unknowns(text)
     elif language == "powershell":
@@ -81,7 +83,10 @@ def _not_on_safe_list(language: str, text: str, normalized: str, findings: list[
     else:
         official = frozenset(f["line"] for f in findings if f["rule"] == "official-installer")
         found = safelist.unknowns(normalized, official)
-    return [{"rule": "not-on-safe-list", "severity": "risky", "line": n, "text": ln,
+    seq = safelist.sequences(normalized) if language == "shell" else []
+    danger = [{"rule": "risky-sequence", "severity": "danger", "line": n, "text": ln, "why": why[0].upper() + why[1:] + ".",
+               "safer": "Do not run this. Read each step and why it is there first."} for n, ln, why in seq]
+    return danger + [{"rule": "not-on-safe-list", "severity": "risky", "line": n, "text": ln,
              "why": why if why.endswith(".") else why + ".",
              "safer": "Check what this command does before you run it. It is not on my list of known-safe commands."}
             for n, ln, why in found[:20]]
