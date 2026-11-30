@@ -92,6 +92,8 @@ def python_signals(tree: ast.AST, lines: list[str], disabled: frozenset[str] = f
                         add("obf", node)
         if isinstance(node, ast.Attribute) and _SHELLCODE.search(node.attr):
             add("inject", node)
+        if isinstance(node, ast.Attribute) and node.attr in ("kernel32", "advapi32", "ntdll", "user32", "windll"):
+            add("persist", node)
         if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Slice) and isinstance(node.slice.step, ast.UnaryOp) and isinstance(node.value, ast.Constant):
             add("obf", node)
         if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Attribute) and node.value.attr == "environ" and node.attr in ("items", "copy", "values"):
