@@ -156,11 +156,13 @@ def test_mcp_and_executa_expose_the_same_tools_and_arguments() -> None:
         t["name"]: ({p["name"] for p in t["parameters"]}, {p["name"] for p in t["parameters"] if p["required"]})
         for t in EXECUTA_MANIFEST["tools"]
     }
-    assert len(mcp) == 4
+    assert len(mcp) == 5
+    # The MCP server still accepts use_model. The Anna-facing Executa does not offer it.
+    mcp["verify_claims"] = (mcp["verify_claims"][0] - {"use_model"}, mcp["verify_claims"][1])
     assert executa == mcp
 
 
-def test_executa_create_a2ui_card_and_use_model_argument() -> None:
+def test_executa_create_a2ui_card() -> None:
     inv = handle_executa_request(
         {
             "jsonrpc": "2.0",

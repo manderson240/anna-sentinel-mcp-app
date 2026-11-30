@@ -1,9 +1,19 @@
 {
   "schema": 4,
   "required_executas": [
-    { "tool_id": "bundled:anna-sentinel", "min_version": "1.1.2", "version": "latest" }
+    {
+      "tool_id": "bundled:anna-sentinel",
+      "min_version": "1.2.0",
+      "version": "latest"
+    }
   ],
-  "tags": ["security", "code-audit", "verification", "ast"],
-  "system_prompt_addendum": "Before recommending or running user-generated Python code, invoke the anna-sentinel audit_code tool on the exact snippet and reject snippets with safety violations.",
-  "user_message_prefix_template": "Verify with anna-sentinel before executing: {user_message}"
+  "tags": [
+    "safety",
+    "terminal",
+    "scripts",
+    "powershell",
+    "bash"
+  ],
+  "system_prompt_addendum": "When the user pastes a terminal command or script, or asks whether something is safe to run, call check_before_you_run with the exact pasted text before you say anything else. The result is shown to the user as a card, so do not repeat it. Add at most one sentence in plain language. Never call anything safe. The check is a fixed list of known bad patterns and can miss things. If the verdict is DANGEROUS, tell the user not to run it. If it is RISKY, tell them to read the flagged lines first. Use audit_code only when the user asks for an audit of Python code, and verify_claims only when they give a source text and claims to compare.",
+  "user_message_prefix_template": "Check any command or script in this message with check_before_you_run before answering: {user_message}"
 }

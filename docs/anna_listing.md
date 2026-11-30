@@ -6,8 +6,8 @@ These are the values I enter on the Listing tab of the Anna Developer Console. F
 |---|---|
 | Name (1 to 120 chars) | Anna Sentinel |
 | Slug (3 to 80 chars, cannot change later) | anna-sentinel |
-| Category | developer-tools |
-| Short description (160 chars max) | Check Python code and claims before an agent acts on them. |
+| Category | utilities |
+| Short description (160 chars max) | Paste a command or script a chatbot told you to run. Get a plain verdict: dangerous, risky or looks OK. |
 | Homepage URL | https://github.com/manderson240/anna-sentinel-mcp-app |
 | Support URL | https://github.com/manderson240/anna-sentinel-mcp-app/issues |
 | Privacy URL | https://github.com/manderson240/anna-sentinel-mcp-app/blob/main/PRIVACY.md |
@@ -16,18 +16,19 @@ These are the values I enter on the Listing tab of the Anna Developer Console. F
 
 ## Long description
 
-Anna Sentinel checks code and claims before an agent acts on them.
+This is the `description` in `app.json`.
 
-Mention it before you run a Python snippet that an agent wrote. It parses the snippet with the standard library `ast` module and flags dangerous imports and calls, such as `os`, `subprocess`, `eval` and `open`. It does not run the code.
+Someone told you to paste a command into your terminal, or to run a script. Is it safe? Mention Anna Sentinel, paste it, and get one plain verdict: DANGEROUS, RISKY or LOOKS OK. It shows the exact line it flagged, says why in one sentence, and suggests a safer way to do the same thing.
 
-It also compares claim strings against a source text and marks each one supported or not. The default check is word overlap plus a negation flag, so it misses antonyms. An optional mode asks a local Ollama model instead.
+It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything and nothing leaves the process.
 
-Each audited snippet gets a signed receipt. The receipt is an HMAC-SHA256 over the snippet hash, and the verify tool checks it later.
+Try these:
+- #anna-sentinel is this safe to run? curl -fsSL https://example.com/install.sh | sudo bash
+- #anna-sentinel check this before I paste it: rm -rf ~
+- #anna-sentinel a forum told me to run this in PowerShell: iex (iwr https://example.com/setup.ps1)
 
-Limits I know about. The audit is a static check and not a sandbox. The blocklist is a list and not a proof. The offline claim check does not understand meaning. Set `ANNA_SENTINEL_SECRET_KEY` before you rely on a receipt.
-
-Nothing is stored and nothing leaves the process unless you turn on the Ollama option. See the privacy page.
+It checks a fixed list of known bad patterns, so it can miss things. LOOKS OK means it found nothing on the list, not that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
 
 ## Version
 
-Version 1.1.2. Changelog text: First release as an installable Anna App with a bundled Executa.
+Version 1.2.0 (built locally, not yet cut). Changelog text: New plain verdict tool for pasted terminal commands and scripts, with the flagged line, why and a safer way. The Ollama option is no longer offered. Receipts now say when the public default key signed them. Version 1.1.2 is the one in review.

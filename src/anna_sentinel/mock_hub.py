@@ -21,8 +21,16 @@ _STOPWORDS = frozenset(
 )
 
 
+DEFAULT_KEY = "anna-sentinel-dev-key"
+
+
+def using_default_key(secret_key: str | None = None) -> bool:
+    """True when signing falls back to the public development key, so anyone can forge the receipt."""
+    return not (secret_key or os.getenv("ANNA_SENTINEL_SECRET_KEY"))
+
+
 def _secret_key(secret_key: str | None = None) -> bytes:
-    val = secret_key or os.getenv("ANNA_SENTINEL_SECRET_KEY", "anna-sentinel-dev-key")
+    val = secret_key or os.getenv("ANNA_SENTINEL_SECRET_KEY") or DEFAULT_KEY
     return val.encode("utf-8")
 
 
@@ -144,6 +152,7 @@ def generate_attestation_receipt(payload: str, secret_key: str | None = None) ->
         "signature": sig,
         "payload_hash": payload_hash,
         "verified": True,
+        "signed_with_default_key": using_default_key(secret_key),
     }
 
 
