@@ -65,7 +65,7 @@ RULES: tuple[Rule, ...] = (
          r"\bsudo\b",
          "danger",
          "It runs a risky step as administrator, so the damage is not limited to your own files.",
-         "Drop sudo and run it as yourself first. Only elevate after you understand each step.",
+         "Drop sudo and run it as yourself first. Only use sudo after you understand each step.",
          needs_other=True),
     Rule("ssh-authorized-keys",
          r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\"']?\S*authorized_keys",

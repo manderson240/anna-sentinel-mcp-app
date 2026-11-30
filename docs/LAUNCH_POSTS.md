@@ -28,7 +28,7 @@ Here is what it said for a classic install line. I pasted: curl -fsSL http://x.s
     **Safer:** Download it to a file, read it, then run it. Or use your package manager.
 
     **Why:** It runs a risky step as administrator, so the damage is not limited to your own files.
-    **Safer:** Drop sudo and run it as yourself first. Only elevate after you understand each step.
+    **Safer:** Drop sudo and run it as yourself first. Only use sudo after you understand each step.
 
 And for a normal command. I pasted: ls -la
 
