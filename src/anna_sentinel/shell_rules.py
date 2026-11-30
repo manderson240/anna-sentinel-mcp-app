@@ -44,7 +44,7 @@ RULES: tuple[Rule, ...] = (
          "Download it to a file, read it, then run it. Or use your package manager.",
          official_ok=True),
     Rule("download-then-run",
-         r"\b(?:curl|wget)\b[^\n]{0,300}(?:&&|;)\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*)\s+(?!-)\S+"
+         r"\b(?:curl|wget|lwp-download|fetch)\b[^\n]{0,300}(?:&&|;)\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*|perl|ruby|node|php)\s+(?!-)\S+"
          r"|\b(?:curl|wget)\b[^\n]{0,300}(?:\s-[oO]\b|>)[^\n]{0,300}(?:&&|;)\s*(?:chmod\s+\S+\s+\S+\s*(?:&&|;)\s*)?(?:sudo\s+)?(?:\./|/tmp/|~/|\$HOME/)\S+",
          "risky",
          "It downloads a script and runs it in one step, so you do not get to read it first.",
@@ -92,7 +92,7 @@ RULES: tuple[Rule, ...] = (
          "It schedules something to run again and again, which is how things stay on a machine.",
          "Read what the job runs. Use crontab -l to see what is already scheduled."),
     Rule("shell-startup-file",
-         r"^(?!(?!.*(?:curl|wget|eval|base64|\$\(|`))\s*(?:echo|printf)\s+(?:-\S+\s+)*[\"']\s*export\s+PATH=.*[\"']\s*>>?\s*\S+\s*$)"
+         r"^(?!(?!.*(?:curl|wget|eval|base64|\$\(|`))\s*(?:echo|printf)\s+(?:-\S+\s+)*[\"']\s*(?:export\s+PATH=|alias\s+\w+=).*[\"']\s*>>?\s*\S+\s*$)"
          r"[^\n]*?(?:>>?|\btee\b(?:\s+-a)?)\s*[\"']?\S*(?:\.bashrc|\.bash_profile|\.zshrc|\.zprofile|\.profile|/etc/profile)\b",
          "risky",
          "It edits a file that runs every time you open a terminal, so a bad line there stays forever.",
@@ -357,7 +357,7 @@ def _downloaded_then_run(lines: list[tuple[int, str]]) -> list[dict]:
         if not m:
             continue
         name = re.escape(m.group(1).lstrip("./"))
-        run = re.compile(rf"^(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*)\s+(?:\./)?{name}\b|^(?:sudo\s+)?\./{name}\b", re.IGNORECASE)
+        run = re.compile(rf"^(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*|perl|ruby|node|php)\s+(?:\./)?{name}\b|^(?:sudo\s+)?\./{name}\b", re.IGNORECASE)
         for n2, later in lines[i + 1:]:
             if run.search(later.strip()):
                 out.append({"rule": "download-then-run", "severity": "risky", "line": n2, "text": later.strip(),

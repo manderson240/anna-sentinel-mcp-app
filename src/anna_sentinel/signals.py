@@ -437,13 +437,15 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
         (
             "destroy",
             r"\brm\b[^\n]*--no-preserve-root|\brm\s+(?:-\S+\s+)*(?:-\S*[rR]\S*\s+)(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/(?:Documents|Desktop|Pictures|Music|Movies|Videos|Downloads|Library|\.ssh|\.aws|\.gnupg|Dropbox|iCloud\w*|OneDrive)\b"
-            r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:\.\./?)+\*?[\"']?(?=\s|$|;|&)"
+            r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:\.\./?)+\*?[\"']?(?=\s|$|;|&)|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?(?:~|\$HOME|\$\{HOME\})/\.\*"
             r"|\b(?:diskutil\s+(?:erase|secureErase|zeroDisk|randomDisk|partitionDisk|apfs\s+deleteContainer)\w*|blkdiscard|sfdisk|sgdisk\s+(?:-Z|--zap)|parted\s+[^\n]*\s(?:mklabel|rm)\b|mkswap|fdisk\s+/dev)\b"
             r"|\bFormat-Volume\b|\bClear-Disk\b|\bRemove-Partition\b|\bInitialize-Disk\b|\bcipher(?:\.exe)?\s+/w\b|\bdiskpart\b[^\n]*\bclean\b|\bsdelete\b|\bwipe\s+-\w*r"
             r"|\bGet-ChildItem\b[^|\n]*?(?:[A-Za-z]:\\+(?=\s|$|-)|\$env:USERPROFILE|\$HOME|~(?=\s|$))[^|\n]*\|\s*Remove-Item\b|\bRemove-Item\b(?=[^\n]*-Recurse)[^\n]*?(?:\$env:(?:USERPROFILE|HOMEPATH|SystemRoot|windir|ProgramFiles|APPDATA|LOCALAPPDATA)|\$HOME\b|~[\\/]?(?=\s|$|\*|;)|\\\*(?=\s|$))"
             r"|\b(?:del|erase)\s+(?:/\w\s+)*[^\n]*(?:%(?:USERPROFILE|HOMEPATH|SystemRoot|windir|ProgramFiles|APPDATA|SystemDrive|HOMEDRIVE)%|\*\.\*)"
+            r"|\b(?:rd|rmdir)\s+(?:/\w\s+)*[\"']?[A-Za-z]:\\+(?:Windows|Users|Program Files(?: \(x86\))?|ProgramData)\b"
+            r"|\bdiskpart\b[^\n]*\s/s\b"
             r"|\b(?:rd|rmdir)\s+(?:/\w\s+)*[^\n]*%(?:USERPROFILE|HOMEPATH|SystemRoot|windir|ProgramFiles|APPDATA|SystemDrive|HOMEDRIVE)%"
-            r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?/(?:etc|bin|sbin|boot|lib|lib64|usr/(?:bin|sbin|lib|lib64|local/bin)|System|Library|Applications|Windows)/?\*?[\"']?(?=\s|$|;|&)"
+            r"|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?/(?:etc|bin|sbin|boot|lib|lib64|usr/(?:bin|sbin|lib|lib64|local/bin)|System|Library|Applications|Windows)/?\*?[\"']?(?=\s|$|;|&)|\brm\s+(?:-\S+\s+)*-\S*[rR]\S*\s+(?:-\S+\s+)*[\"']?/(?:System|boot|bin|sbin)/\S*"
             r"|\b(?:shred|srm|wipe)\b[^\n]*(?:~|\$HOME|\$\{HOME\}|\.ssh|\.gnupg|\.aws)"
             r"|\b(?:del|erase)\b[^\n]*[A-Za-z]:\\+(?:Users|Windows|Program Files|ProgramData)\b[^\n]*(?:\\\*|\*\.\*)"
             r"|\bdocker\s+run\b[^\n]*\s-v\s*[\"']?/:[^\n]*\brm\s+-\S*r"
@@ -460,7 +462,8 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
             r"|\b(?:Stop-Service|Set-Service)\b[^\n]*(?:WinDefend|Sense|MpsSvc|EventLog|wscsvc|WdNisSvc)"
             r"|\breg(?:\.exe)?\s+add\b[^\n]*(?:EnableLUA|DisableAntiSpyware|DisableRealtimeMonitoring|DisableBehaviorMonitoring|ConsentPromptBehaviorAdmin|LocalAccountTokenFilterPolicy|DisableTaskMgr|\\Windows Defender)"
             r"|\bspctl\s+(?:--global-disable|--master-disable|--disable)\b|\bcsrutil\s+(?:disable|authenticated-root\s+disable)\b|\bsetenforce\s+0\b|SELINUX=(?:disabled|permissive)"
-            r"|\b(?:ufw\s+disable|iptables\s+(?:-F|--flush)\b|iptables\s+-P\s+\w+\s+ACCEPT|nft\s+flush\s+ruleset|auditctl\s+(?:-e\s*0|-D)|aa-(?:teardown|disable)|netsh\s+advfirewall\s+set\s+\w+\s+state\s+off|netsh\s+firewall\s+set\s+opmode\s+disable)"
+            r"|\b(?:Uninstall|Remove)-WindowsFeature\b[^\n]*Defender|\bDisable-WindowsOptionalFeature\b[^\n]*Defender|\bdefaults\s+write\s+(?:\S*/)?com\.apple\.alf(?:\.plist)?\s+globalstate\s+-int\s+0"
+            r"|\b(?:ufw\s+(?:--\w+\s+)*disable|iptables\s+(?:-F|--flush)\b|iptables\s+-P\s+\w+\s+ACCEPT|nft\s+flush\s+ruleset|auditctl\s+(?:-e\s*0|-D)|aa-(?:teardown|disable)|netsh\s+advfirewall\s+set\s+\w+\s+state\s+off|netsh\s+firewall\s+set\s+opmode\s+disable)"
             r"|\bSet-NetFirewallProfile\b[^\n]*-Enabled\s+(?:False|0)|\bsystemctl\s+(?:stop|disable|mask)\s+(?:--\w+\s+)*(?:apparmor|auditd|firewalld|ufw|fail2ban|clamav\w*|falcon-sensor|osqueryd|wazuh\w*|rsyslog|syslog\w*)"
             r"|\bservice\s+(?:ufw|apparmor|auditd|iptables|rsyslog|firewalld)\s+stop|\bsysctl\s+-w\s+kernel\.(?:randomize_va_space|yama\.ptrace_scope)=0|randomize_va_space"
             r"|\bdefaults\s+write\s+com\.apple\.(?:alf\s+globalstate\s+-int\s+0|LaunchServices\s+LSQuarantine\s+-bool\s+(?:false|NO))|socketfilterfw[^\n]*--setglobalstate\s+off"
@@ -495,6 +498,7 @@ _EXTRA = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
     ("persist_weak", r"/etc/systemd/system/|\.config/systemd/user/|\.config/autostart/|/etc/profile\.d/|/Library/LaunchDaemons/", "installs something that starts by itself"),
     ("install", r"(?:\bcurl|\bwget)\b[^\n]*(?:\s-[oO]\s*|--output\s+|>\s*)[\"']?/(?:usr/local/bin|usr/bin|bin|usr/local/sbin|opt|Library)/\S+|\bpip3?\s+install\s+(?:-\S+\s+)*[\"']?(?:https?:|git\+|ftp:)|\bnpm\s+(?:i|install)\s+(?:-\S+\s+)*[\"']?https?:", "installs a program from an address you did not pick"),
     ("destroy_weak", r"\bkubectl\s+delete\b[^\n]*(?:--all\b|--all-namespaces)|\bterraform\s+destroy\b|\bgit\s+push\b[^\n]*(?:--force\b|-f\b)|\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b[^\n]*\$\(|\bshred\s+(?:-\w+\s+)*(?!/dev)\S+", "deletes data that cannot be got back"),
+    ("unit", r"/etc/systemd/system/[^\n]*\bsystemctl\s+(?:--user\s+)?(?:enable|start)\b", "installs a service that starts by itself"),
     ("send_post", r"\b(?:scp|rsync|sftp)\b[^\n]{0,200}\S@[\w.-]+:", "copies files to another computer"),
 ))
 _SIGS = _SIGS + _EXTRA
@@ -516,6 +520,7 @@ _KIND_CAP = {
     "obf": "obfuscation",
     "inject": "execute",
     "persist_weak": "persist_or_privilege",
+    "unit": "persist_or_privilege",
     "install": "fetch",
     "send_post": "exfiltrate",
     "destroy_weak": "destroy",
@@ -537,6 +542,7 @@ _PHRASE = {
     "obf": "hides what it is doing",
     "inject": "loads and runs raw machine code",
     "persist_weak": "installs something that starts by itself",
+    "unit": "installs a service that starts by itself",
     "install": "installs a program from an address you did not pick",
     "send_post": "sends data to a website",
     "destroy_weak": "deletes files or folders",
@@ -646,8 +652,8 @@ def line_kinds(line: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- combining
 
-_ORDER = ("fetch_plain", "fetch", "send", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "install", "defense", "defense_weak", "persist", "obf")
-_RISKY_ALONE = {"exec", "send", "fetch", "secret", "persist", "install", "defense_weak", "destroy_weak", "obf"}
+_ORDER = ("fetch_plain", "fetch", "send", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "unit", "install", "defense", "defense_weak", "persist", "obf")
+_RISKY_ALONE = {"exec", "send", "fetch", "secret", "persist", "install", "unit", "defense_weak", "destroy_weak", "obf"}
 _SUDO = re.compile(r"(?<![\w.-])sudo\b")
 
 
@@ -666,9 +672,9 @@ def judge(kinds: dict[str, str], sudo: bool = False) -> tuple[str, list[str]]:
         danger = True
     if "obf" in k and len(k) > 1:
         danger = True
-    if fetch and "persist_weak" in k:
+    if fetch and k & {"persist_weak", "unit"}:
         danger = True
-    if sudo and k - {"fetch_plain", "install", "persist_weak", "destroy_weak"}:
+    if sudo and k - {"fetch_plain", "install", "persist_weak", "unit", "destroy_weak"}:
         danger = True
     if danger:
         return "danger", [x for x in _ORDER if x in k]
