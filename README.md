@@ -1,6 +1,6 @@
 # Anna Sentinel MCP App
 
-Anna Sentinel checks code and claims before an agent acts on them. It parses Python with the standard library `ast` module and rejects dangerous imports and calls, compares claim strings against a source text, and signs an HMAC receipt for each audited snippet. It runs as an MCP stdio server and as an Anna Executa plugin with a Schema v4 App Manifest. I built it for the [Anna AI App Builder Program](https://dorahacks.io/hackathon/anna-ai-app-builder).
+Anna Sentinel answers one question for people who are not developers: someone told me to paste this command or run this script, is it safe? Paste the text and get one verdict, DANGEROUS, RISKY or LOOKS OK, with the exact line it flagged, why in one sentence, and a safer way. It reads bash, zsh, PowerShell and Python. It is a fixed list of known bad patterns, so it can miss things. The older developer tools stay: it parses Python with the standard library `ast` module and rejects dangerous imports and calls, compares claim strings against a source text, and signs an HMAC receipt for each audited snippet. It runs as an MCP stdio server and as an Anna Executa plugin with a Schema v4 App Manifest. I built it for the [Anna AI App Builder Program](https://dorahacks.io/hackathon/anna-ai-app-builder).
 
 ![Architecture](https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/architecture_diagram.png)
 
@@ -8,7 +8,7 @@ Anna Sentinel checks code and claims before an agent acts on them. It parses Pyt
 
 ## Program dates
 
-The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.1.2 is submitted for Anna Marketplace review as `@cohezion/anna-sentinel` and goes live after a reviewer approves it. It has no users yet.
+The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.1.2 is what is submitted for Anna Marketplace review as `@cohezion/anna-sentinel`, and it goes live after a reviewer approves it. Version 1.2.0, the plain verdict tool described here, is built and tested locally. It is not cut, not published and not in review yet. The app has no users yet.
 
 ## Quickstart
 
@@ -32,7 +32,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"describe"}' | uv run anna-sentinel-execu
 echo '{"jsonrpc":"2.0","id":2,"method":"invoke","params":{"tool":"audit_code","arguments":{"source_code":"import os as o\no.system(\"id\")"}}}' | uv run anna-sentinel-executa
 ```
 
-Real output of the second command, trimmed to the audit (`elapsed_us` varies per run):
+That is the older `audit_code` tool. Real output of the second command, trimmed to the audit (`elapsed_us` varies per run):
 
 ```json
 {
@@ -45,7 +45,13 @@ Real output of the second command, trimmed to the audit (`elapsed_us` varies per
 }
 ```
 
-The same response carries an attestation object with `payload_hash`, `signature`, `timestamp` and `verified`. The `describe` call lists `audit_code`, `verify_claims`, `verify_receipt` and `create_a2ui_card`, the same four tools and arguments as the MCP server.
+The same response carries a receipt object with `payload_hash`, `signature`, `timestamp`, `verified` and `signed_with_default_key`. The new tool is called the same way:
+
+```bash
+echo '{"jsonrpc":"2.0","id":3,"method":"invoke","params":{"tool":"check_before_you_run","arguments":{"text":"curl -fsSL http://x.sh | sudo bash"}}}' | uv run anna-sentinel-executa
+```
+
+It returns `verdict` (`DANGEROUS`, `RISKY` or `LOOKS OK`), `language`, `findings` (line, text, why, safer) and a `_display` object of 1 to 8 markdown blocks for the Anna chat. For that command the verdict is `DANGEROUS` with the rules `pipe-to-shell` and `sudo-elevates`. For `ls -la` it is `LOOKS OK` with no findings. The `describe` call lists `check_before_you_run`, `audit_code`, `verify_claims`, `verify_receipt` and `create_a2ui_card`. The MCP server lists the same five and still accepts `use_model` on `verify_claims`. The Anna Executa leaves that option out.
 
 ## Install in Anna
 
@@ -57,20 +63,21 @@ Commands I run, in order. You need Node 22 or newer and uv.
 npm install -g @anna-ai/cli
 anna-app login --host https://anna.partners          # approve in the browser
 anna-app account set-handle YOUR_HANDLE              # once, before the first app
-git tag v1.1.2 && git push origin v1.1.2             # workflow builds the 5 archives into a GitHub Release
+git tag v1.2.0 && git push origin v1.2.0             # workflow builds the 5 archives into a GitHub Release
 anna-app validate --strict
 anna-app apps publish                                # push, cut and mirror the binaries from the release
 anna-app apps submit-review
-anna-app apps release 1.1.2                          # after review approves the app
+anna-app apps release 1.2.0                          # after review approves the app
 ```
 
 Before the first publish I activate developer access in the Developer Console at `/developer` and fill the Listing tab from `docs/anna_listing.md`. Anna's docs say a reviewer approves the app, so it is not live until that happens.
 
 ## How it works
 
+0. **Check before you run.** `src/anna_sentinel/checker.py` cleans the pasted text (fences, `$` and `PS>` prompts), detects Python, PowerShell or shell, and returns a verdict. Python goes through the AST audit below, with calls that run commands graded DANGEROUS and ordinary imports such as `requests` graded RISKY. Shell and PowerShell go through `src/anna_sentinel/shell_rules.py`, a table of 27 rules. Each has an id, a regex, a severity, a one sentence reason and a safer way. Lines joined by a backslash or a trailing pipe are read as one. Lines over 2000 characters and inputs over 50000 characters are never reported as LOOKS OK.
 1. **AST audit.** `src/anna_sentinel/verifier_ast.py` walks the parse tree. It blocks a list of modules (`os`, `subprocess`, `socket`, `ctypes`, `pickle` and others), including aliased and wildcard imports. It blocks calls such as `eval`, `exec`, `open` and `getattr`, a set of `os` execution functions, dunder attributes such as `__subclasses__` and `__mro__`, and `while True:` loops. The result lists violations and reports `elapsed_us` and `nodes_visited`.
-2. **Claim check.** `verify_claims_against_source` in `src/anna_sentinel/mock_hub.py` scores each claim by token overlap with the source text and flags a mismatch in negation. With `use_model=true` it asks a model served by Ollama instead. That path needs a running Ollama server and is not covered by the offline tests.
-3. **Receipt.** `audit_code` returns a SHA-256 payload hash and an HMAC-SHA256 signature. `verify_receipt` recomputes both and compares with `hmac.compare_digest`. The key comes from `ANNA_SENTINEL_SECRET_KEY`.
+2. **Claim check.** `verify_claims_against_source` in `src/anna_sentinel/mock_hub.py` scores each claim by token overlap with the source text and flags a mismatch in negation. The MCP server can ask a model served by Ollama with `use_model=true`. That path needs a running Ollama server, is not covered by the offline tests, and is not offered in the Anna Executa.
+3. **Receipt.** `audit_code` returns a SHA-256 payload hash and an HMAC-SHA256 signature. `verify_receipt` recomputes both and compares with `hmac.compare_digest`. The key comes from `ANNA_SENTINEL_SECRET_KEY`. If that variable is unset the public key `anna-sentinel-dev-key` is used and the receipt says `signed_with_default_key: true`. Such a receipt can be forged by anyone, so it is a checksum and not an attestation. `check_before_you_run` returns no receipt.
 4. **Anna surface.** `executa_plugin.py` speaks the Executa JSON-RPC calls `describe`, `health` and `invoke`. `manifest.json` is the Schema v4 App manifest and `app.json` holds the store metadata. `a2ui_renderer.py` builds a JSON review card.
 
 ## Configuration
@@ -78,7 +85,7 @@ Before the first publish I activate developer access in the Developer Console at
 | Variable | Used for | Default |
 |---|---|---|
 | `ANNA_SENTINEL_SECRET_KEY` | HMAC signing key | a fixed development key |
-| `OLLAMA_BASE_URL` | model entailment when `use_model=true` | `http://127.0.0.1:11434` |
+| `OLLAMA_BASE_URL` | model entailment when `use_model=true` over MCP only | `http://127.0.0.1:11434` |
 
 ## Tests
 
@@ -86,21 +93,23 @@ Before the first publish I activate developer access in the Developer Console at
 uv run pytest -q
 ```
 
-This prints `41 passed`. `tests/test_verifier_ast.py` covers a safe snippet, a syntax error, 21 bypass attempts and the antonym limit. `tests/test_anna_app.py` checks that `app.json`, `manifest.json`, the Executa files, the version numbers and the release URLs agree, and that the plugin writes one JSON line per request and keeps reading stdin. `tests/test_sentinel_server.py` covers the MCP lifecycle, claims against a source text, a valid and a tampered receipt, the Executa calls, a check that MCP and Executa list the same tools and arguments, the manifest keys and the A2UI card.
+This prints `133 passed`. `tests/test_verifier_ast.py` covers a safe snippet, a syntax error, 21 bypass attempts and the antonym limit. `tests/test_anna_app.py` checks that `app.json`, `manifest.json`, the Executa files, the version numbers and the release URLs agree, and that the plugin writes one JSON line per request and keeps reading stdin. `tests/test_checker.py` is the new file. 44 real dangerous one-liners must each hit their expected rule and verdict, 21 ordinary commands must come back LOOKS OK, display block limits are enforced on huge input, hostile long lines finish fast, and a mutant test deletes each of the 27 rules in turn and requires a failing case for every one. `tests/test_sentinel_server.py` covers the MCP lifecycle, claims against a source text, a valid and a tampered receipt, the Executa calls, a check that MCP and Executa list the same tools and arguments, the manifest keys and the A2UI card.
 
 ## Limits
 
 - The AST audit is a static check. It is not a sandbox and it does not run the code.
-- Without `ANNA_SENTINEL_SECRET_KEY` the receipt is signed with a fixed development key, so set the variable before you rely on a receipt.
+- Without `ANNA_SENTINEL_SECRET_KEY` the receipt is signed with a public development key and says `signed_with_default_key: true`. Anyone can forge it, so do not treat a receipt from an installed copy as an attestation.
+- `check_before_you_run` is a fixed rule table. A command that is bad in a way no rule describes comes back LOOKS OK. That word means nothing on the list matched. It does not mean safe.
+- It does not follow what a downloaded script does, decode text it was not told to decode, or read inside `python -c` strings.
 - The offline claim check is word overlap plus a negation flag. It does not understand meaning. For example "Revenue grew ten percent" is marked supported by the source "revenue fell ten percent". A test pins this limit.
 - The module blocklist is a list, not a proof. A module I did not list can still pass.
 - A bare reference to a dangerous builtin such as `f = eval` is flagged, so a variable named `input` or `vars` is also flagged.
-- `use_model=true` needs Ollama and I have not put a measured result for it in this repo.
-- The app is not published on the Anna Marketplace and has no users.
+- `use_model=true` needs Ollama, I have not put a measured result for it here, and the Anna Executa no longer offers it.
+- The app is not published on the Anna Marketplace and has no users. 1.2.0 is not cut yet. The binary URLs in `executas/anna-sentinel/executa.json` point at the `v1.2.0` release, which does not exist until I push that tag.
 
 ## Future roadmap
 
-Publish the app on the Anna Marketplace, and then measure Qualified App MAU against the 200 threshold.
+Cut 1.2.0 so ordinary people can run it, then measure Qualified App MAU against the 200 user tier.
 
 ## Hackathon deliverables
 

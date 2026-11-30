@@ -7,6 +7,7 @@ import logging
 import sys
 from typing import Any
 
+from anna_sentinel.checker import check_before_you_run
 from anna_sentinel.a2ui_renderer import render_sentinel_surface
 from anna_sentinel.mock_hub import (
     evaluate_claims_mock,
@@ -34,13 +35,22 @@ def handle_initialize(req_id: Any) -> dict[str, Any]:
         "result": {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "anna-sentinel-mcp-app", "version": "1.1.2"},
+            "serverInfo": {"name": "anna-sentinel-mcp-app", "version": "1.2.0"},
         },
     }
 
 
 def handle_tools_list(req_id: Any) -> dict[str, Any]:
     tools = [
+        {
+            "name": "check_before_you_run",
+            "description": "Checks a pasted bash, zsh, PowerShell or Python command before it is run. Returns DANGEROUS, RISKY or LOOKS OK with the flagged lines.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "The command or script as pasted"}},
+                "required": ["text"],
+            },
+        },
         {
             "name": "audit_code",
             "description": "Performs static AST security verification with no model call. The result reports elapsed_us.",
@@ -106,6 +116,14 @@ def _run_claim_check(args: dict[str, Any]) -> dict[str, Any]:
 def handle_tools_call(req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
     name = params.get("name")
     args = params.get("arguments", {})
+
+    if name == "check_before_you_run":
+        result = check_before_you_run(str(args.get("text", "")))
+        return {
+            "jsonrpc": JSONRPC_VERSION,
+            "id": req_id,
+            "result": {"content": [{"type": "text", "text": json.dumps(result, indent=2)}]},
+        }
 
     if name == "audit_code":
         src = args.get("source_code", "")
