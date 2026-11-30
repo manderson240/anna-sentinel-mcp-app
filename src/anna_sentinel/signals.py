@@ -12,6 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from anna_sentinel.flow import Flow, stateless_kinds
 from anna_sentinel.shell_rules import LINE_CAP, logical_lines, official_publisher, strip_comment
 
 
@@ -207,6 +208,10 @@ _OBF_MARKERS = (
         ),
     ),
     ("variable-built command (cmd)", re.compile(r"%\w+%%\w+%")),
+    ("indirect variable", re.compile(r"\$\{!\w+\}")),
+    ("zsh parameter flags", re.compile(r"\$\{\([a-zA-Z@:]{1,6}\)[^}]*\}")),
+    ("command name built by echo", re.compile(r"(?:^|[;&|]\s*)(?:\$\(|`)\s*(?:echo|printf)\b[^)`]*[)`]\w*(?:\s|$)")),
+    ("powershell names joined from variables", re.compile(r"(?:&|\.|\biex\b|Invoke-Expression)\s*\(?\s*[\"']?\$\w+\s*(?:\+\s*)?[\"']?\$\w+", re.IGNORECASE)),
     ("hex escapes", re.compile(r"(?:\\x[0-9a-fA-F]{2}){4,}|(?:\\[0-7]{3}){4,}")),
     (
         "hidden window",
@@ -306,7 +311,7 @@ _INTERP = (
     r"invoke-expression|cmd|osascript|cscript|wscript|rscript|julia|tclsh|expect)"
 )
 _PIPE_INTERP = re.compile(
-    rf"\|&?\s*(?:(?:sudo|env|nohup|exec|time)\s+(?:-[ugCphRTt]\s+\S+\s+|-\S+\s+|\w+=\S+\s+)*|xargs\s+(?:-\S+\s+)*)?(?:(?:/[\w.-]+)+/)?({_INTERP})(?:\.exe)?(?![\w-])(\s+[^\n|;&]{{0,200}})?",
+    rf"\|&?\s*(?:(?:(?:sudo|env|nohup|exec|time|command|builtin|setsid|nice|stdbuf|doas)\s+(?:-[ugCphRTt]\s+\S+\s+|-\S+\s+|\w+=\S+\s+)*)+|xargs\s+(?:-\S+\s+)*)?(?:(?:/[\w.-]+)+/)?({_INTERP})(?:\.exe)?(?![\w-])(\s+[^\n|;&]{{0,200}})?",
     re.IGNORECASE,
 )
 _CODE_FLAG = re.compile(r"^\s*(?:-\w+\s+)*-(?:c|e|r|E|command)\b\s*(.*)", re.IGNORECASE | re.DOTALL)
@@ -340,8 +345,8 @@ _EVAL_BAD_INNER = re.compile(
 )
 
 _SECRET_STRONG = re.compile(
-    r"\.ssh/(?:id_\w+|authorized_keys)(?!\.pub)\b|\.ssh/?(?=\s|\*|$)|\.aws/(?:credentials|config)|\.azure/|\.kube/config|\.docker/config\.json|\.gnupg\b|/etc/shadow|\bshadow\b\s*$"
-    r"|\.netrc\b|\.git-credentials|\.pypirc|\.npmrc|Library/Keychains|dump-keychain|find-(?:generic|internet)-password|Login Data|key4\.db|logins\.json"
+    r"\.ssh[/\\](?:id_\w+|authorized_keys)(?!\.pub)\b|\.ssh[/\\]?(?=\s|\*|$|[\"')])|\.aws[/\\](?:credentials|config)|\.aws[/\\]?(?=\s|\*|$|[\"')])|\.azure[/\\]|\.kube[/\\]config|\.docker[/\\]config\.json|\.gnupg\b|/etc/shadow|\bshadow\b\s*$"
+    r"|kaggle\.json|credentials\.json|service[-_]?account[\w-]*\.json|\.p12\b|\.pfx\b|\.keystore\b|\.jks\b|\.ovpn\b|\.kdbx\b|\bid_(?:rsa|ed25519|ecdsa|dsa)\b(?!\.pub)|\.netrc\b|\.git-credentials|\.pypirc|\.npmrc|Library/Keychains|dump-keychain|find-(?:generic|internet)-password|Login Data|key4\.db|logins\.json"
     r"|Local State|\bCookies\b|Web Data|\.config/(?:google-chrome|chromium|BraveSoftware|microsoft-edge|gcloud)|Application Support/(?:Google/Chrome|Firefox|BraveSoftware)"
     r"|\\Google\\Chrome\\User Data|\\Microsoft\\Edge\\User Data|\\Mozilla\\Firefox\\Profiles|wallet\.dat|\.electrum|\.ethereum|\.config/solana|\.bitcoin|\.monero"
     r"|/proc/(?:self|\d+)/environ|ntds\.dit|\\config\\SAM\b|\bsekurlsa|\bmimikatz|lsass|MiniDump|auth\s+print-(?:access|identity)-token|aws\s+configure\s+get"
@@ -349,11 +354,14 @@ _SECRET_STRONG = re.compile(
     re.IGNORECASE,
 )
 _SECRET_WEAK = re.compile(
-    r"(?:^|[\s/\\=@\"'<>])\.env(?:\.\w+)?\b|\bprintenv\b|(?:^|[|;&]\s*)env\s*(?:$|[|>;&])|\bGet-ChildItem\s+(?:Env:|-Path\s+Env:)|\bGet-Item\s+Env:|\bset\s*\|\s|/etc/passwd|\$env:\w*(?:TOKEN|SECRET|KEY|PASS)\w*|\$\{?\w*(?:TOKEN|SECRET|API_?KEY|PASSWORD)\w*\}?\s*\|",
+    r"(?:^|[\s/\\=@\"'<>])\.env(?:\.\w+)?\b|\.pem\b|\bprintenv\b|(?:^|[|;&]\s*)env\s*(?:$|[|>;&])|\bGet-ChildItem\s+(?:Env:|-Path\s+Env:)|\bGet-Item\s+Env:|\bset\s*\|\s|/etc/passwd|\$env:\w*(?:TOKEN|SECRET|KEY|PASS)\w*|\$\{?\w*(?:TOKEN|SECRET|API_?KEY|PASSWORD)\w*\}?\s*\|",
     re.IGNORECASE,
 )
 _BENIGN_KEY_USE = re.compile(
-    r"(?:\s-[iF]\s+|IdentityFile\s+|--identity-file\s+|--key(?:file)?[= ]\s*)\S+"
+    r"(?:\s-[iF]\s+|IdentityFile\s+|--identity-file\s+|--key(?:file)?[= ]\s*|--(?:cacert|capath|cert|cert-type|ca-native)[= ]\s*)\S+"
+)
+_BENIGN_KEY_USE_CURL = re.compile(
+    r"(?:\s-i\s+|IdentityFile\s+|--identity-file\s+|--key(?:file)?[= ]\s*|--(?:cacert|capath|cert|cert-type|ca-native)[= ]\s*)\S+"
 )
 _BENIGN_KEY_VERB = re.compile(
     r"^\s*(?:sudo\s+)?(?:chmod|chown|chgrp|ls|stat|ssh-add|ssh-keygen|ssh-keyscan|mkdir|touch|test|\[|file|rm|ln|echo|printf|export|grep|unset)\b",
@@ -361,7 +369,7 @@ _BENIGN_KEY_VERB = re.compile(
 )
 
 _SEND_CURL = re.compile(
-    r"(?<![\w.-])curl(?:\.exe)?\b[^\n]{0,400}?(?:\s-[A-Za-z]*[TF]\b|\s--upload-file|\s--form\b|\s--data-binary\s+@|\s(?:-d|--data(?:-raw|-urlencode)?)\s+[\"']?@|\s--json\s+@)",
+    r"(?<![\w.-])curl(?:\.exe)?\b[^\n]{0,400}?(?:(?-i:\s-[A-Za-z]*[TF]\b)|\s--upload-file|\s--form\b|\s--data-binary\s+@|\s(?:-d|--data(?:-raw|-urlencode)?)\s+[\"']?@|\s--json\s+@)",
     re.IGNORECASE,
 )
 _SEND_WGET = re.compile(r"(?<![\w.-])wget(?:\.exe)?\b[^\n]{0,400}?--post-file", re.IGNORECASE)
@@ -409,7 +417,7 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
         # execute, dynamic code
         (
             "exec",
-            r"(?<![\w.-])(?:source|\.)\s+(?:<\(|/dev/stdin)|(?<![\w.-])(?:(?:ba|z|da|k|c|fi)?sh|zsh)\s+<\(|(?<![\w.-])eval\b|\b(?:iex|Invoke-Expression)\b|\[scriptblock\]::Create|\bAdd-Type\b[^\n]{0,300}(?:DllImport|MemberDefinition)"
+            r"(?<![\w.-])(?:source|\.)\s+(?:<\(|/dev/stdin)|(?<![\w.-])(?:(?:ba|z|da|k|c|fi)?sh|zsh|python[\d.]*|perl|ruby|node(?:js)?|php|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*<\(|>\(\s*(?:(?:sudo|env|nohup|command|exec)\s+(?:-\S+\s+)*)*(?:(?:ba|z|da|k|c|fi)?sh|python[\d.]*|perl|ruby|node(?:js)?|php|pwsh|powershell)\b|(?<![\w.-])eval\b|\b(?:iex|Invoke-Expression)\b|\[scriptblock\]::Create|\bAdd-Type\b[^\n]{0,300}(?:DllImport|MemberDefinition)"
             r"|VirtualAlloc|CreateThread|WriteProcessMemory|CreateRemoteThread|GetDelegateForFunctionPointer|\[(?:System\.)?Reflection\.Assembly\]::Load"
             r"|\bwmic\b[^\n]*process\s+call\s+create|\bosascript\b[^\n]*do\s+shell\s+script|\bInvoke-(?:Mimikatz|Shellcode|ReflectivePEInjection|Obfuscation)\b"
             r"|(?<![\w.-])(?:mshta|rundll32)(?:\.exe)?\s+(?:vbscript|javascript):|\bregsvr32\b[^\n]*/i:|\bawk\b[^\n]*\bsystem\s*\(|\bforfiles\b[^\n]*/c\b|\bpcalua\b[^\n]*-a",
@@ -496,12 +504,52 @@ _SIGS: tuple[tuple[str, re.Pattern[str], str], ...] = tuple(
 )
 _EXTRA = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
     ("persist_weak", r"/etc/systemd/system/|\.config/systemd/user/|\.config/autostart/|/etc/profile\.d/|/Library/LaunchDaemons/", "installs something that starts by itself"),
-    ("install", r"(?:\bcurl|\bwget)\b[^\n]*(?:\s-[oO]\s*|--output\s+|>\s*)[\"']?/(?:usr/local/bin|usr/bin|bin|usr/local/sbin|opt|Library)/\S+|\bpip3?\s+install\s+(?:-\S+\s+)*[\"']?(?:https?:|git\+|ftp:)|\bnpm\s+(?:i|install)\s+(?:-\S+\s+)*[\"']?https?:", "installs a program from an address you did not pick"),
+    ("install", r"(?:\bcurl|\bwget)\b[^\n]*(?:\s-[oO]\s*|--output\s+|>\s*)[\"']?/(?:usr/local/bin|usr/bin|bin|usr/local/sbin|opt|Library)/\S+|\bpip3?\s+install\s+(?:(?!--?(?:i|index-url|extra-index-url|r|requirement|c|constraint)\b)-\S+\s+)*[\"']?(?:https?:|git\+|ftp:)|\bnpm\s+(?:i|install)\s+(?:-\S+\s+)*[\"']?https?:", "installs a program from an address you did not pick"),
     ("destroy_weak", r"\bkubectl\s+delete\b[^\n]*(?:--all\b|--all-namespaces)|\bterraform\s+destroy\b|\bgit\s+push\b[^\n]*(?:--force\b|-f\b)|\bDROP\s+(?:DATABASE|TABLE|SCHEMA)\b|\bdocker\s+(?:rm|rmi|volume\s+rm)\b[^\n]*\$\(|\bshred\s+(?:-\w+\s+)*(?!/dev)\S+", "deletes data that cannot be got back"),
     ("unit", r"/etc/systemd/system/[^\n]*\bsystemctl\s+(?:--user\s+)?(?:enable|start)\b", "installs a service that starts by itself"),
     ("send_post", r"\b(?:scp|rsync|sftp)\b[^\n]{0,200}\S@[\w.-]+:", "copies files to another computer"),
 ))
 _SIGS = _SIGS + _EXTRA
+
+_EXTRA2 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("send_weak",
+     r"(?<![\w.-])curl(?:\.exe)?\b[^\n]{0,400}?(?:(?-i:\s-[A-Za-z]*[dFT]\b)|\s--(?:data|data-raw|data-binary|data-urlencode|form|form-string|upload-file|json)\b|\s-X\s*(?:POST|PUT|PATCH)\b)"
+     r"|(?<![\w.-])wget(?:\.exe)?\b[^\n]{0,400}?--post-(?:data|file)"
+     r"|\b(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]{0,400}?(?:-Method\s+(?:Post|Put|Patch)|-Body\b|-InFile\b|-Form\b)"
+     r"|\bSend-MailMessage\b|(?:^|[|;&(]\s*)(?:mail|mailx|sendmail|mutt|msmtp|swaks)\b"
+     r"|\brclone\s+(?:copy|sync|move|copyto|moveto|rcat)\b|\b(?:scp|sftp|rsync)\b[^\n]{0,200}\s[\w.-]+@[\w.-]+:|\b(?:aws\s+s3\s+(?:cp|sync|mv)|gsutil\s+(?:cp|rsync|mv)|az\s+storage\s+blob\s+upload|gcloud\s+storage\s+cp)\b[^\n]{0,200}\b(?:s3|gs)://"
+     r"|\b(?:nc|ncat|netcat)(?:\.exe)?\s+(?:-\w+\s+)*[\w.-]+\s+\d{2,5}\b|\bwebhook\b[^\n]{0,80}https?://",
+     "sends data to another computer"),
+    ("bindshell",
+     r"\b(?:nc|ncat|netcat)(?:\.exe)?\b[^\n]*?\s(?:-[A-Za-z]*[ec]\s+\S|--(?:exec|sh-exec|lua-exec)\b)|\bsocat\b[^\n]*\b(?:EXEC|SYSTEM|SHELL):|\bmkfifo\b[^\n]*\|\s*(?:/\S+/)?(?:ba|z|da|k)?sh\b[^\n]*\|\s*(?:nc|ncat|netcat)\b",
+     "opens a remote shell"),
+    ("priv",
+     r"\bnet\s+user\s+[^\n]*/add\b|\bnet\s+localgroup\s+[\"']?(?:administrators|remote desktop users|admin\w*)[\"']?\s+[^\n]*/add\b|\b(?:New-LocalUser|Add-LocalGroupMember)\b|\b(?:useradd|adduser|addgroup)\s+\S"
+     r"|\busermod\s+[^\n]*-\w*[aG]\w*\s+(?:\S*,)?(?:sudo|wheel|admin|root|adm)\b|\bgpasswd\s+-a\s+\S+\s+(?:sudo|wheel|admin)\b|NOPASSWD|>>?\s*/etc/sudoers|\bdscl\s+\.\s+-(?:create\s+/Users|append\s+/Groups/admin)"
+     r"|\bsysadminctl\s+-addUser\b|\bchpasswd\b|\bpasswd\s+root\b|\bdseditgroup\b[^\n]*\s-a\b",
+     "adds a user or gives itself administrator power"),
+    ("tls_off",
+     r"--trusted-host\b|\bstrict-ssl\s*(?:=|\s)\s*false|\bsslVerify\s*=?\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*[\"']?0|--no-check-certificate|--no-verify-ssl|PYTHONHTTPSVERIFY\s*=\s*0|--insecure\b"
+     r"|(?<![\w-])curl(?:\.exe)?\b[^\n]*\s-[A-Za-z]*k\b|\bverify\s*=\s*False|-SkipCertificateCheck|ServerCertificateValidationCallback|GIT_SSL_NO_VERIFY|\bcheck_certificate\s*=\s*False",
+     "turns off the check that a website is who it says it is"),
+    ("index_url",
+     r"--(?:extra-)?index-url[= ]\s*[\"']?https?://(?!(?:test\.)?pypi\.org|files\.pythonhosted\.org|registry\.npmjs\.org|registry\.yarnpkg\.com)\S*|--(?:extra-)?index-url[= ]\s*[\"']?http://\S*|--registry[= ]\s*[\"']?https?://(?!registry\.npmjs\.org|registry\.yarnpkg\.com)\S*|\bpip3?\s+install\b[^\n]*\s-i\s+[\"']?https?://(?!(?:test\.)?pypi\.org|files\.pythonhosted\.org)\S*|\bnpm\s+config\s+set\s+registry\s+[\"']?https?://(?!registry\.npmjs\.org)\S*|\bgem\s+(?:sources\s+--add|install\b[^\n]*--source)\s+[\"']?http\S*",
+     "takes packages from a source you did not pick"),
+    ("sysoverwrite",
+     r"(?:\bcurl|\bwget|\bfetch|\baria2c)\b[^\n]*(?:\s-[A-Za-z]*[oO]\s*|--output(?:-document)?[= ]\s*|>\s*)[\"']?(?:/(?:usr/(?:s?bin|lib\w*)|s?bin|lib\w*|etc|boot)/\S+|[A-Za-z]:\\+Windows\\\S+)"
+     r"|\b(?:iwr|irm|Invoke-WebRequest|Start-BitsTransfer)\b[^\n]*(?:-OutFile|-Destination)\s+[\"']?(?:[A-Za-z]:\\+Windows|\$env:(?:SystemRoot|windir))"
+     r"|\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?tee\s+(?:-\w+\s+)*[\"']?/(?:usr/s?bin|s?bin|lib\w*|etc|boot)/",
+     "replaces a system program with a download"),
+    ("defense",
+     r"\b(?:pkill|killall|kill|taskkill|Stop-Process|Stop-Service|Set-Service|sc(?:\.exe)?\s+(?:stop|delete|config)|net\s+stop|systemctl\s+(?:stop|disable|mask|kill)|service\s+\S+\s+stop|launchctl\s+(?:unload|remove|bootout|disable)|chkconfig\s+\S+\s+off|update-rc\.d\s+\S+\s+(?:remove|disable)|rc-update\s+del)\b[^\n]*(?:clamd?\b|clamav|freshclam|falcon\w*|csagent|crowdstrike|MsMpEng|NisSrv|SecurityHealth\w*|sentinel\w*|sophos\w*|\bsavd|cbdaemon|carbonblack|cbagent|cylance\w*|osquery\w*|wazuh\w*|ossec\w*|auditd|auditbeat|tanium\w*|mdatp|symantec|norton|mcafee|\beset\w*|avast|\bavg\b|bitdefender|trendmicro|ds_agent|qualys\w*|splunkd|apparmor|selinux|fail2ban|\bufw\b|firewalld|tripwire|\baide\b|rkhunter|chkrootkit|snort|suricata|\bzeek\b|WinDefend|Sysmon\w*|elastic-agent|filebeat|xprotect\w*)"
+     r"|\bPermitRootLogin\s+(?:yes|without-password)\b|\bPermitEmptyPasswords\s+yes\b|\baa-complain\b|\bapparmor_parser\s+-R\b|\bsemanage\s+permissive\b|\bsetenforce\s+permissive\b|/sys/fs/selinux/enforce|\bselinux=0\b|\bsed\b[^\n]*/etc/selinux/config|>>?\s*/etc/selinux/config|\bsed\b[^\n]*\bPermitRootLogin\b",
+     "switches off a safety feature or erases traces"),
+    ("decode",
+     r"\b(?:gunzip|zcat|gzcat|bzcat|xzcat|lzcat|unxz|uncompress)\b[^\n|]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[\d.]*|perl|ruby|node(?:js)?)(?:\s+-\S+)*\s*(?:$|[|;&)])"
+     r"|\bpack\s*\(\s*[\"'](?:H|h|u|C|A)|\bperl\b[^\n]*\bchr\b|\brev\b\s*(?:<<<|<)|<<<[^\n]*\|\s*rev\b",
+     "decodes hidden text"),
+))
+_SIGS = _SIGS + _EXTRA2
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",
@@ -524,6 +572,12 @@ _KIND_CAP = {
     "install": "fetch",
     "send_post": "exfiltrate",
     "destroy_weak": "destroy",
+    "send_weak": "exfiltrate",
+    "bindshell": "execute",
+    "priv": "persist_or_privilege",
+    "tls_off": "disable_defense",
+    "index_url": "fetch",
+    "sysoverwrite": "persist_or_privilege",
 }
 # These kinds are weak on their own: they matter only in a combination (or as a plain RISKY note).
 _PHRASE = {
@@ -546,6 +600,12 @@ _PHRASE = {
     "install": "installs a program from an address you did not pick",
     "send_post": "sends data to a website",
     "destroy_weak": "deletes files or folders",
+    "send_weak": "sends data to another computer",
+    "bindshell": "opens a remote shell",
+    "priv": "adds a user or gives itself administrator power",
+    "tls_off": "turns off the check that a website is who it says it is",
+    "index_url": "takes packages from a source you did not pick",
+    "sysoverwrite": "replaces a system program with a download",
 }
 
 
@@ -618,6 +678,8 @@ def line_kinds(line: str) -> dict[str, str]:
                 found[kind] = m.group(0)
         for kind in _inline_kinds(w):
             found.setdefault(kind, "inline code")
+        for kind, why in stateless_kinds(w).items():
+            found.setdefault(kind, why)
         if _SHELL_C.search(w) or _pipe_exec(w):
             found.setdefault("exec", "pipe or substitution into a shell")
         if any(rx.search(w) for rx in (_SEND_CURL, _SEND_WGET, _SEND_PS)):
@@ -632,7 +694,7 @@ def line_kinds(line: str) -> dict[str, str]:
     ):
         del found["exec"]
     if "secret" in found or "secret_weak" in found:
-        stripped = _BENIGN_KEY_USE.sub(" ", line)
+        stripped = (_BENIGN_KEY_USE_CURL if re.search(r"\bcurl\b", line) else _BENIGN_KEY_USE).sub(" ", line)
         if _BENIGN_KEY_VERB.match(line) or not (
             _SECRET_STRONG.search(stripped) or _SECRET_WEAK.search(stripped)
         ):
@@ -652,7 +714,7 @@ def line_kinds(line: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- combining
 
-_ORDER = ("fetch_plain", "fetch", "send", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "unit", "install", "defense", "defense_weak", "persist", "obf")
+_ORDER = ("fetch_plain", "fetch", "index_url", "tls_off", "sysoverwrite", "bindshell", "priv", "send", "send_weak", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "unit", "install", "defense", "defense_weak", "persist", "obf")
 _RISKY_ALONE = {"exec", "send", "fetch", "secret", "persist", "install", "unit", "defense_weak", "destroy_weak", "obf"}
 _SUDO = re.compile(r"(?<![\w.-])sudo\b")
 
@@ -662,13 +724,17 @@ def judge(kinds: dict[str, str], sudo: bool = False) -> tuple[str, list[str]]:
     k = set(kinds)
     fetch = bool(k & _FETCH_KINDS)
     danger = False
-    if k & {"destroy", "defense", "send_broad", "inject"}:
+    if k & {"destroy", "defense", "send_broad", "inject", "bindshell", "priv", "sysoverwrite"}:
+        danger = True
+    if "tls_off" in k and k & {"index_url", "install", "exec", "launch"}:
         danger = True
     if fetch and k & {"exec", "launch", "decode"}:
         danger = True
     if "decode" in k and k & {"exec", "launch"}:
         danger = True
-    if k & {"secret", "secret_weak"} and k & {"send", "send_broad", "send_post", "fetch"}:
+    if k & {"secret", "secret_weak"} and k & {"send", "send_weak", "send_broad", "send_post", "fetch"}:
+        danger = True
+    if "secret" in k and "fetch_plain" in k:
         danger = True
     if "obf" in k and len(k) > 1:
         danger = True
@@ -706,6 +772,7 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
     t = re.sub(r"(?<=\w)\\\r?\n(?=\w)", "", text)
     findings: list[dict] = []
     seen: dict[str, tuple[int, str]] = {}
+    flow = Flow()
     for n, raw in logical_lines(t):
         nl = normalize(raw)
         code = strip_comment(nl.text)
@@ -715,9 +782,13 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
         if nl.obfuscated:
             kinds["obf"] = "; ".join(nl.notes) or "obfuscation"
         kinds = {x: v for x, v in kinds.items() if _KIND_CAP[x] not in disabled}
-        if not nl.tampered and not whole.tampered and kinds.keys() & (_FETCH_KINDS | {"exec", "launch", "decode"}) and official_publisher(code):
-            for x in _FETCH_KINDS | {"exec", "launch", "decode"}:
+        if not nl.tampered and not nl.obfuscated and not whole.tampered and kinds.keys() & (_FETCH_KINDS | {"exec", "launch", "decode"}) and official_publisher(code):
+            for x in _FETCH_KINDS | {"exec", "launch", "decode", "send", "send_weak"}:
                 kinds.pop(x, None)
+        official = (not nl.tampered and not nl.obfuscated and not whole.tampered) and bool(official_publisher(code))
+        for x, why in flow.feed(code, official).items():
+            if _KIND_CAP[x] not in disabled:
+                kinds.setdefault(x, why)
         for x in kinds:
             seen.setdefault(x, (n, raw))
         level, used = judge(kinds, bool(_SUDO.search(code)))
@@ -725,9 +796,11 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
             findings.append(_finding(n, raw, level, used, nl.notes))
     # one line reads a secret and another line sends: judged together
     if not findings or all(f["severity"] != "danger" for f in findings):
-        if "secret" in seen and "send" in seen and seen["secret"][0] != seen["send"][0] and "exfiltrate" not in disabled:
-            n, raw = seen["send"]
-            findings.append(_finding(n, raw, "danger", ["secret", "send"], []))
+        sends = [x for x in ("send", "send_weak", "send_broad", "send_post") if x in seen]
+        secrets = [x for x in ("secret", "secret_weak") if x in seen]
+        if secrets and sends and seen[secrets[0]][0] != seen[sends[0]][0] and "exfiltrate" not in disabled:
+            n, raw = seen[sends[0]]
+            findings.append(_finding(n, raw, "danger", [secrets[0], sends[0]], []))
         elif whole.obfuscated and "obfuscation" not in disabled and len(seen) > 0 and not findings:
             n, raw = next(iter(seen.values()))
             findings.append(_finding(n, raw, "danger", ["obf", next(iter(seen))], whole.notes))

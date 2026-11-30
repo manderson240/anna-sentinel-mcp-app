@@ -54,6 +54,29 @@ def python_signals(tree: ast.AST, lines: list[str], disabled: frozenset[str] = f
         return ".".join(reversed(parts))
 
     kinds: dict[str, int] = {}
+    homevars = {
+        t.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign)
+        for t in n.targets
+        if isinstance(t, ast.Name) and re.search(r"home\(\)|expanduser|HOME|USERPROFILE", ast.unparse(n.value))
+    }
+    written_lits: set[str] = set()
+    written_names: set[str] = set()
+    flags = {"chmod_x": 0, "sink": 0}
+    sink_calls: list[ast.Call] = []
+    _CORE_SUB = {"documents", "desktop", "pictures", "music", "videos", "downloads", ".ssh", ".aws", ".config", "library", ".gnupg"}
+
+    def _is_home_target(t: ast.AST | None) -> bool:
+        if isinstance(t, ast.Name):
+            return t.id in homevars
+        if isinstance(t, ast.Call) and t.args and dotted(t.func).rsplit(".", 1)[-1] in ("join", "Path", "PurePath"):
+            parts = t.args
+            return any(isinstance(a, ast.Name) and a.id in homevars for a in parts) and all(
+                (isinstance(a, ast.Name) and a.id in homevars) or (isinstance(a, ast.Constant) and isinstance(a.value, str) and a.value.lower().strip("/\\") in _CORE_SUB)
+                for a in parts
+            )
+        return False
 
     def add(kind: str, node: ast.AST) -> None:
         if _KIND_CAP[kind] not in disabled:
@@ -166,19 +189,41 @@ def python_signals(tree: ast.AST, lines: list[str], disabled: frozenset[str] = f
             if lit is not None and not _ROOTISH.match(lit) and ".." not in lit and "*" not in lit and lit not in ("", "."):
                 continue
             src = ast.unparse(target) if target is not None else ""
-            if lit is not None or re.search(r"home\(\)|expanduser|HOME|USERPROFILE|os\.sep|getcwd\(\)\.root|Path\(['\"]/['\"]\)|anchor", src):
+            if lit is not None or _is_home_target(target) or re.search(r"home\(\)|expanduser|HOME|USERPROFILE|os\.sep|getcwd\(\)\.root|Path\(['\"]/['\"]\)|anchor", src):
                 add("destroy", node)
             elif last == "rmtree" or "walk" in src or target is None:
                 add("destroy_weak", node)
+        if name.startswith(_SINK_PREFIX) or name in ("os.startfile",):
+            sink_calls.append(node)
+        if name in ("os.chmod", "os.fchmod") and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, int) and node.args[1].value & 0o111:
+            flags["chmod_x"] = 1
+        if last == "urlretrieve" and len(node.args) > 1:
+            lit2 = _const(node.args[1])
+            if lit2:
+                written_lits.add(lit2)
+            elif isinstance(node.args[1], ast.Name):
+                written_names.add(node.args[1].id)
         if last == "open" or name == "open":
             path = _const(arg0)
             mode = _const(node.args[1]) if len(node.args) > 1 else None
+            if mode and re.search(r"[wax]", mode):
+                if path:
+                    written_lits.add(path)
+                elif isinstance(arg0, ast.Name):
+                    written_names.add(arg0.id)
             if path and re.match(r"^/dev/(?:sd|hd|nvme|vd|mmcblk|disk|rdisk)", path) and mode and re.search(r"[wa+]", mode):
                 add("destroy", node)
             if path and re.match(r"^(?:/etc/|/boot/|/usr/|/bin/|/sbin/|[A-Za-z]:\\+Windows)", path) and mode and re.search(r"[wa+]", mode):
                 add("persist", node)
-    if "secret" in kinds and kinds.get("fetch_plain") and "send_post" not in kinds:
-        pass
+    for call in sink_calls:
+        for a in list(call.args) + [k.value for k in call.keywords]:
+            for sub in ast.walk(a):
+                if isinstance(sub, ast.Constant) and isinstance(sub.value, str) and len(sub.value) > 1 and any(sub.value == w or sub.value.endswith(w) or w.endswith(sub.value) for w in written_lits if w):
+                    flags["sink"] = 1
+                if isinstance(sub, ast.Name) and sub.id in written_names:
+                    flags["sink"] = 1
+    if (kinds.keys() & {"fetch_plain", "fetch", "decode"}) and (written_lits or written_names) and (flags["chmod_x"] or flags["sink"]) and "launch" not in kinds:
+        add("launch", tree)
     level, used = judge({k: "" for k in kinds}, False)
     if not level:
         return []

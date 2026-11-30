@@ -74,7 +74,7 @@ def _python_c_findings(text: str, rules: tuple[Rule, ...]) -> list[dict]:
 def _verdict(findings: list[dict]) -> str:
     if any(f["severity"] == "danger" for f in findings):
         return "DANGEROUS"
-    return "RISKY" if findings else "LOOKS OK"
+    return "RISKY" if any(f["severity"] != "note" for f in findings) else "LOOKS OK"
 
 
 def _shown(line: str) -> str:
@@ -90,10 +90,11 @@ def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
     by_line: dict[int, list[dict]] = {}
     for f in findings:
         by_line.setdefault(f["line"], []).append(f)
-    blocks = [f"{head}\n\nChecked as {names[language]}. {len(by_line)} line(s) flagged.\n\n_{CAVEAT}_"]
+    flagged = sum(1 for fs in by_line.values() if any(f["severity"] != "note" for f in fs))
+    blocks = [f"{head}\n\nChecked as {names[language]}. {flagged} line(s) flagged.\n\n_{CAVEAT}_"]
     groups = list(by_line.items())
     for n, fs in groups[:MAX_FINDING_BLOCKS]:
-        level = "danger" if any(f["severity"] == "danger" for f in fs) else "risky"
+        level = "danger" if any(f["severity"] == "danger" for f in fs) else ("risky" if any(f["severity"] == "risky" for f in fs) else "note")
         txt = f"**Line {n}** ({level})\n\n```\n{_shown(fs[0]['text'])}\n```"
         for f in fs:
             txt += f"\n\n**Why:** {f['why']}"
@@ -105,7 +106,7 @@ def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
     return [{"type": "markdown", "text": b[:BLOCK_MAX]} for b in blocks][:8]
 
 
-_RANK = {"danger": 2, "risky": 1}
+_RANK = {"danger": 2, "risky": 1, "note": 0}
 
 
 def _merge(rule_findings: list[dict], signal_findings: list[dict]) -> list[dict]:
@@ -166,7 +167,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         findings = python_findings(text, rules)
         if any(f["rule"] == "python-unreadable" for f in findings):
             # Unparseable: a mixed paste of shell and Python. Shell rules still run on every line.
-            findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(norm.text, rules, not norm.tampered)
+            findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated))
             if signals:
                 sig = analyze(text, disabled)[0]
             first = next((ln for ln in text.split("\n") if ln.strip()), "")
@@ -181,7 +182,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
             if len(line) > LONG_LINE:
                 findings.append(_long_line_finding(n, line))
     else:
-        findings = check_shell(norm.text, rules, not norm.tampered) + _python_c_findings(norm.text, rules)
+        findings = check_shell(norm.text, rules, not (norm.tampered or norm.obfuscated)) + _python_c_findings(norm.text, rules)
         if signals:
             sig = analyze(text, disabled)[0]
     findings = _merge(findings, sig)

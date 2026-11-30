@@ -250,7 +250,7 @@ RULES: tuple[Rule, ...] = (
          "It deletes whatever the previous command prints, so one wrong line removes the wrong files.",
          "Run the first part alone and read the list before you delete."),
     Rule("custom-package-index",
-         r"\b(?:pip3?|uv|npm|yarn|pnpm)\b[^\n]*(?:--(?:extra-)?index-url|--registry|\s-i)[ =]\s*\S+",
+         r"\b(?:pip3?|uv|npm|yarn|pnpm)\b[^\n]*(?:--(?:extra-)?index-url|--registry|\s-i)[ =]\s*[\"']?(?!https://(?:(?:test\.)?pypi\.org|files\.pythonhosted\.org|registry\.npmjs\.org|registry\.yarnpkg\.com)(?:[/\s\"']|$))\S+",
          "risky",
          "It installs packages from a server other than the usual one, and a fake package can run code on your machine.",
          "Use the default index unless you know and trust that address."),
@@ -385,8 +385,8 @@ def check_shell(text: str, rules: tuple[Rule, ...] = RULES, allow_official: bool
         official = [r for r in hits if r.official_ok and publisher]
         hits = [r for r in hits if r not in official]
         if official:
-            findings.append({"rule": "official-installer", "severity": "risky", "line": n, "text": line.strip(),
-                             "why": f"This looks like the official installer from {publisher}, but it still runs code you have not read.",
+            findings.append({"rule": "official-installer", "severity": "note", "line": n, "text": line.strip(),
+                             "why": f"This looks like the official installer from {publisher}, and the address matches exactly. It still runs code you have not read.",
                              "safer": "Make sure the address is exactly right, or download the script and read it first."})
         counted = [r for r in hits if not r.sudo_exempt]
         for w in windows:
