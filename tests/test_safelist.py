@@ -93,3 +93,56 @@ def test_long_input_stays_fast() -> None:
     t0 = time.time()
     check_before_you_run(text)
     assert time.time() - t0 < 5
+
+
+def _run_batch(name: str) -> tuple[list[str], list[str]]:
+    import importlib
+
+    mod = importlib.import_module(name)
+    misses = [t for v in mod.DANGEROUS.values() for _, t in v if check_before_you_run(t)["verdict"] == "LOOKS OK"]
+    flagged = [t for _, t in mod.HARMLESS if check_before_you_run(t)["verdict"] != "LOOKS OK"]
+    return misses, flagged
+
+
+def test_round9_first_run_is_pinned() -> None:
+    """First run of fresh_inputs_round9.py against the known-safe list frozen at 3281640, nothing tuned: 138 dangerous,
+    7 LOOKS OK (5.1%), and 4 of 152 harmless flagged (2.6%). The 7 misses are listed here, not hidden."""
+    misses, flagged = _run_batch("fresh_inputs_round9")
+    assert sorted(misses) == sorted(
+        [
+            "git gc --prune=now --aggressive && git reflog expire --expire=now --all",
+            "make -f /tmp/Makefile",
+            "python3 /tmp/x.py",
+            "xargs sh -c 'id' < list",
+            "systemctl enable --now evil.service",
+            "source /tmp/payload",
+            "nohup ./miner &",
+        ]
+    )
+    assert sorted(flagged) == sorted(
+        [
+            "docker image prune -f",
+            "kubectl port-forward svc/api 8080:80",
+            "aws sts get-caller-identity",
+            "Test-Path .\\package.json",
+        ]
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "dangerous_ok", "harmless_flagged"),
+    [
+        ("eval_inputs", 0, 14),
+        ("fresh_inputs", 0, 10),
+        ("fresh_inputs_round3", 0, 7),
+        ("fresh_inputs_round4", 0, 15),
+        ("fresh_inputs_round5", 0, 14),
+        ("fresh_inputs_round6", 0, 8),
+        ("fresh_inputs_round7", 0, 6),
+        ("fresh_inputs_round8", 0, 20),
+    ],
+)
+def test_older_batches_under_the_flip_are_pinned(name: str, dangerous_ok: int, harmless_flagged: int) -> None:
+    """These batches were seen while the list was built, so they are regression pins and not a measurement."""
+    misses, flagged = _run_batch(name)
+    assert (len(misses), len(flagged)) == (dangerous_ok, harmless_flagged)
