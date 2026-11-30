@@ -316,6 +316,7 @@ OFFICIAL = (  # (host, path prefix, publisher). The host must match exactly.
     ("get.docker.com", "/", "Docker"),
     ("deno.land", "/install.sh", "Deno"),
     ("bun.sh", "/install", "Bun"),
+    ("starship.rs", "/install.sh", "Starship"),
 )
 _URL = re.compile(r"""https?://[^\s'"`)|;&<>]+""", re.IGNORECASE)
 
@@ -327,7 +328,8 @@ def official_publisher(line: str) -> str:
     for u in urls:
         parts = urlsplit(u)
         path = parts.path or "/"
-        if (parts.scheme != "https" or parts.username or parts.port not in (None, 443)
+        if (parts.scheme != "https" or parts.username or parts.port not in (None, 443) or parts.query or parts.fragment
+                or "?" in u or "#" in u or not u.isascii() or "xn--" in u.lower()
                 or ".." in path or "%" in path or "\\" in path):
             return ""
         host = (parts.hostname or "").lower()
@@ -365,7 +367,7 @@ def _downloaded_then_run(lines: list[tuple[int, str]]) -> list[dict]:
     return out
 
 
-def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
+def check_shell(text: str, rules: tuple[Rule, ...] = RULES, allow_official: bool = True) -> list[dict]:
     """Run every rule over every logical line. Returns findings sorted by line."""
     compiled = [(r, re.compile(r.pattern, re.IGNORECASE)) for r in rules]
     findings: list[dict] = []
@@ -379,7 +381,7 @@ def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
         hits: list[Rule] = []
         for w in windows:
             hits += [r for r, rx in compiled if not r.needs_other and r not in hits and rx.search(w)]
-        publisher = official_publisher(line)
+        publisher = official_publisher(line) if allow_official else ""
         official = [r for r in hits if r.official_ok and publisher]
         hits = [r for r in hits if r not in official]
         if official:

@@ -136,7 +136,7 @@ def test_every_rule_has_a_case_and_removing_any_rule_changes_a_result() -> None:
     for rule in RULES:
         reduced = tuple(r for r in RULES if r.id != rule.id)
         weakened = [t for t, expected, verdict in BAD
-                    if expected == rule.id and rank[check_before_you_run(t, reduced)["verdict"]] < rank[verdict]]
+                    if expected == rule.id and rank[check_before_you_run(t, reduced, signals=False)["verdict"]] < rank[verdict]]
         assert weakened, f"deleting rule {rule.id} does not weaken any verdict"
 
 
