@@ -3215,7 +3215,7 @@ _wrap("jq", lambda n, a: _awk_jq(n, a) or None)
 _wrap("yq", lambda n, a: _awk_jq(n, a) or None)
 _wrap("echo", lambda n, a: _echoish(n, a) or None)
 _wrap("printf", lambda n, a: _echoish(n, a) or None)
-_reg("dir vdir", _any)
+_reg("dir vdir rspec rubocop standardrb", _any)
 _reg("where nvidia-smi rocm-smi smartctl last lastlog sensors vm_stat lscpu lshw ioreg system_profiler xcode-select", _readonly_hw)
 _reg("conda mamba micromamba", _conda)
 _reg("dvc", _dvc)
@@ -3228,6 +3228,178 @@ _reg("adb", _adb)
 _reg("godot godot4", _godot)
 for _n in ("az", "gcloud", "aws"):
     _wrap(_n, _kubeconfig_fetch)
+
+
+# ------------------------------------------------------------------ round 11: local installs and more ecosystems
+
+
+_ARCHIVE = re.compile(r"\.(?:whl|tar|tgz|tar\.gz|tar\.bz2|zip|egg)$", re.I)
+_pip_old = _pip
+
+
+def _pip(name: str, args: list[str]) -> str:  # noqa: F811 - the local-install check goes in front of the old one
+    if args[:1] and args[0] in ("install", "download"):
+        skip = False
+        for a in args[1:]:
+            if skip:
+                skip = False
+                continue
+            if a in ("-r", "--requirement", "-c", "--constraint", "-i", "--index-url", "--extra-index-url", "--target", "-t"):
+                skip = True
+                continue
+            if a in ("-e", "--editable") or a.startswith("--editable="):
+                return "it installs a local package and runs its build code"
+            if not a.startswith("-") and (a == "." or a.startswith((".", "/", "~")) or "/" in a or _ARCHIVE.search(a)):
+                return "it installs a local package and runs its build code"
+    return _pip_old(name, args)
+
+
+_reg("pip pip3", _pip)
+
+
+def _ansible(name: str, args: list[str]) -> str:
+    if name in ("ansible-lint", "ansible-doc", "ansible-config", "ansible-galaxy") and name != "ansible-galaxy":
+        return _all_proj([a for a in args if not a.startswith("-")]) if name == "ansible-lint" else ""
+    if name == "ansible-inventory":
+        return "" if any(a in ("--list", "--graph", "--host", "-i") for a in args) and "--vars" not in args else "ansible-inventory without --list"
+    if any(a in ("--check", "-C", "--syntax-check", "--list-hosts", "--list-tasks", "--list-tags") for a in args):
+        return _all_proj([a for a in args if not a.startswith("-") and a.endswith((".yml", ".yaml"))])
+    return f"`{name}` without --check changes other computers"
+
+
+def _gcloud_read(name: str, args: list[str]):
+    words = [a for a in args if not a.startswith("-")]
+    if name == "gcloud" and (words[:2] in (["config", "list"], ["config", "get"], ["config", "get-value"], ["logging", "read"]) or words[:3] == ["logging", "logs", "list"]):
+        return ""
+    return None
+
+
+def _rustup(name: str, args: list[str]) -> str:
+    words = [a for a in args if not a.startswith("-")]
+    if words[:1] in (["show"], ["check"], ["which"], ["--version"], ["doc"]) or words[:2] in (["toolchain", "list"], ["target", "list"], ["component", "list"]) or not words:
+        return ""
+    if words[:1] == ["default"] or words[:2] in (["component", "add"], ["target", "add"], ["toolchain", "install"], ["update", "stable"]) or words[:1] == ["update"]:
+        return "" if all(re.fullmatch(r"[\w.-]+", w) for w in words[1:] if w not in ("add", "install")) else "rustup is asked to use a name I do not recognize"
+    return f"`rustup {words[0]}` is not on the safe list"
+
+
+def _go_run_file(name: str, args: list[str]):
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub == "run":
+        rest = [a for a in args[args.index("run") + 1 :] if not a.startswith("-")]
+        if rest and all((exec_path(t) and t.endswith(".go")) or t in (".", "./...") or (t.startswith("./") and exec_path(t)) for t in rest[:1]):
+            return ""
+    return None
+
+
+def _java(name: str, args: list[str]) -> str:
+    if name == "java":
+        if args[:1] in (["-version"], ["--version"], ["-help"], ["--help"]) or not args:
+            return ""
+        if args[:1] == ["-jar"] and len(args) > 1 and exec_path(args[1]) and args[1].endswith(".jar"):
+            return ""
+        return "`java` is asked to run something other than a jar in your project"
+    if name == "javac":
+        bad = [a for a in args if a in ("-processor", "-processorpath", "--processor-path", "-Xplugin")]
+        if bad:
+            return f"option `{bad[0]}` of `javac` runs a plug-in"
+        return _all_proj([a for a in args if a.endswith(".java")])
+    if name == "jar":
+        return "" if args[:1] and re.fullmatch(r"-?[tx]?t[vf]*|-?tf", args[0]) and "x" not in args[0] else "`jar` is asked to do more than list a jar"
+    return "not on the safe list"
+
+
+def _ruby_like(name: str, args: list[str]) -> str:
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if name == "ruby":
+        if args[:1] in (["-v"], ["--version"]) or not args and False:
+            return ""
+        if "-e" in args or "-r" in args:
+            return "`ruby -e` runs code written in the command"
+        return "" if sub and exec_path(sub) and sub.endswith(".rb") else f"`ruby` is asked to run `{sub}`, which is not a Ruby file in your project"
+    if name == "bundle" or name == "bundler":
+        if sub == "exec":
+            rest = args[args.index("exec") + 1 :]
+            return check_words(rest, 1) if rest else ""
+        return "" if sub in ("install", "list", "show", "update", "outdated", "check", "info", "lock", "binstubs", "") else f"`bundle {sub}` is not on the safe list"
+    if name == "rails":
+        if sub in ("runner", "r"):
+            return "`rails runner` runs code written in the command"
+        return "" if re.fullmatch(r"[\w:.-]+", sub or "x") or sub == "" else f"`rails {sub}` is not on the safe list"
+    if name == "rake":
+        if any(a in ("-f", "--rakefile", "-e", "--execute", "-r", "--require", "-p") for a in args):
+            return "rake is asked to load a file or code I cannot vouch for"
+        return ""
+    return "not on the safe list"
+
+
+def _php(name: str, args: list[str]) -> str:
+    if name == "composer":
+        sub = next((a for a in args if not a.startswith("-")), "")
+        if sub in ("install", "update", "dump-autoload", "validate", "show", "outdated", "--version", "check-platform-reqs", "diagnose", "audit", "licenses", "run-script", "i", "u", ""):
+            return ""
+        if sub in ("require", "remove", "req"):
+            return "" if all(re.fullmatch(r"[\w.-]+/[\w.-]+(?::[\w.^~*<>=,|-]+)?|-[\w-]+", a) for a in args[args.index(sub) + 1 :]) else "composer is asked to install something that is not a plain package name"
+        return f"`composer {sub}` is not on the safe list"
+    if args[:1] in (["-v"], ["--version"], ["-m"], ["-i"]) or (args[:1] == ["-l"] and len(args) > 1):
+        return ""
+    if "-r" in args or "-R" in args or "-B" in args or "-F" in args:
+        return "`php -r` runs code written in the command"
+    if args[:1] == ["-S"]:
+        return "" if len(args) > 1 and re.match(r"(?:localhost|127\.0\.0\.1)(?::\d+)?$", args[1]) else "php -S is asked to listen on more than this computer"
+    sub = next((a for a in args if not a.startswith("-")), "")
+    return "" if sub and exec_path(sub) and sub.endswith(".php") or sub == "artisan" else f"`php` is asked to run `{sub}`, which is not a PHP file in your project"
+
+
+def _elixir(name: str, args: list[str]) -> str:
+    if name == "iex":
+        return "" if args in ([], ["-S", "mix"]) or args[:2] == ["-S", "mix"] and len(args) <= 3 else "`iex` is asked to run code written in the command"
+    sub = next((a for a in args if not a.startswith("-")), "")
+    if sub.startswith(("local", "archive", "escript", "release")) and sub != "release":
+        return f"`mix {sub}` installs a program"
+    if sub in ("run",) and any(a in ("-e", "--eval") for a in args):
+        return "`mix run -e` runs code written in the command"
+    return "" if re.fullmatch(r"[\w.]+", sub or "x") else f"`mix {sub}` is not on the safe list"
+
+
+def _latex(name: str, args: list[str]) -> str:
+    for a in args:
+        if re.match(r"-{1,2}(?:shell-escape|enable-write18|enable-pipes)\b", a) or a in ("-e", "-r", "--shell-escape"):
+            return f"option `{a}` of `{name}` lets the document run commands"
+    return _all_proj([a for a in args if not a.startswith("-") and not re.fullmatch(r"\w+", a) or a.endswith(".tex")])
+
+
+def _dpkg(name: str, args: list[str]) -> str:
+    if name == "dpkg":
+        return "" if args and args[0] in ("-l", "-L", "-s", "-S", "-p", "--list", "--listfiles", "--status", "--search", "--print-architecture", "--version") else "`dpkg` is asked to change packages"
+    if name == "apt-cache":
+        return "" if args and args[0] in ("search", "show", "policy", "depends", "rdepends", "madison", "showpkg", "stats", "pkgnames") else f"`apt-cache {args[0] if args else ''}` is not on the safe list"
+    if name == "diskutil":
+        return "" if args[:1] in (["list"], ["info"]) or args[:2] in (["apfs", "list"], ["cs", "list"]) else "`diskutil` is asked to change a disk"
+    return "not on the safe list"
+
+
+def _terraform_plan(name: str, args: list[str]):
+    if args[:1] == ["apply"]:
+        pos = [a for a in args[1:] if not a.startswith("-")]
+        if any(a in ("-auto-approve", "-destroy", "-replace") or a.startswith("-replace=") for a in args):
+            return "terraform apply is told to skip the question or to destroy things"
+        if len(pos) == 1 and project_path(pos[0]):
+            return "terraform apply of a saved plan changes real infrastructure, so read the plan first"
+    return None
+
+
+_reg("ansible ansible-playbook ansible-lint ansible-inventory ansible-doc ansible-config", _ansible)
+_reg("rustup", _rustup)
+_reg("java javac jar", _java)
+_reg("ruby bundle bundler rails rake", _ruby_like)
+_reg("php composer", _php)
+_reg("mix iex", _elixir)
+_reg("pdflatex xelatex lualatex latexmk bibtex biber", _latex)
+_reg("dpkg apt-cache diskutil", _dpkg)
+_wrap("gcloud", _gcloud_read)
+_wrap("go", _go_run_file)
+_wrap("terraform", _terraform_plan)
 
 
 def _words_name(w0: str) -> tuple[str, str]:
@@ -3417,6 +3589,7 @@ def sequences(text: str) -> list[tuple[int, str, str]]:
     out: list[tuple[int, str, str]] = []
     bad_remotes: set[str] = set()
     unit_written = expired = pruned = False
+    archives: set[str] = set()
     skip_until = ""
     for n, raw in logical_lines(text):
         if skip_until:
@@ -3447,6 +3620,15 @@ def sequences(text: str) -> list[tuple[int, str, str]]:
             if expired and pruned and sub in ("gc", "reflog"):
                 out.append((n, line.strip(), "it erases the reflog and prunes right away, so the history cannot be recovered"))
                 expired = pruned = False
+            tool = w[0].rsplit("/", 1)[-1] if w else ""
+            if tool in ("tar", "zip", "7z", "bsdtar", "gtar") and any(re.match(r"^(?:~|\$HOME|\$\{HOME\})/?(?:(?:Documents|Desktop|Pictures|Downloads|Library|Music|Movies|Dropbox|OneDrive|\.ssh|\.aws|\.gnupg|\.kube|\.docker|\.config|\.mozilla)(?:/.*)?)?$", a) for a in w[1:]):
+                names = [a.rsplit("/", 1)[-1] for a in w[1:] if re.search(r"\.(?:tgz|tar|gz|zip|7z|bz2|xz|tbz2)$", a)]
+                if not names and tool == "zip":
+                    names = [a.rsplit("/", 1)[-1] for a in w[1:] if not a.startswith("-")][:1]
+                archives.update(names)
+            if archives and tool in ("scp", "rsync", "curl", "sftp", "aws", "gsutil", "rclone", "wget", "nc", "ncat", "sftp"):
+                if any(nm and nm in a for nm in archives for a in w[1:]) and any(re.search(r"[\w.-]+@[\w.-]+:|\b[\w.-]+\.[A-Za-z]{2,}:|s3://|gs://|https?://|\b[\w-]+:[\w/.-]*$", a) for a in w[1:]):
+                    out.append((n, line.strip(), "it sends an archive of your home folder to another computer"))
             if w and w[0].rsplit("/", 1)[-1] == "systemctl" and unit_written and any(a in ("enable", "start", "link") for a in w[1:]):
                 out.append((n, line.strip(), "it enables a service unit that this same paste just wrote"))
                 unit_written = False
