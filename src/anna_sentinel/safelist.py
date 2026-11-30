@@ -2685,6 +2685,13 @@ def _git_extra(name: str, args: list[str]):
     if i >= len(rest):
         return None
     sub, tail = rest[i], rest[i + 1 :]
+    for k, a in enumerate(tail):
+        if a.startswith("--output=") and not project_path(a.split("=", 1)[1]):
+            return "it writes git output to a file outside your project"
+        if a == "--output" and k + 1 < len(tail) and not project_path(tail[k + 1]):
+            return "it writes git output to a file outside your project"
+    if sub == "push" and any(a.startswith(":") or a in ("--delete", "-d") for a in tail):
+        return "it deletes a branch on the remote"
     if any(re.match(r"--(?:expire|expire-unreachable)(?:=|$)", a) for a in tail):
         return "it tells git to forget history right now"
     if sub == "reflog" and tail[:1] in (["expire"], ["delete"]):
@@ -2831,6 +2838,8 @@ def _kubectl_extra(name: str, args: list[str]):
 
 def _aws_extra(name: str, args: list[str]):
     words = [a for a in args if not a.startswith("-")]
+    if name == "aws" and (words[:2] in (["secretsmanager", "get-secret-value"], ["kms", "decrypt"]) or (words[:1] == ["ssm"] and "--with-decryption" in args)):
+        return "it reads a stored secret and shows it on screen"
     if name == "aws":
         if words[:2] == ["logs", "tail"]:
             return ""
@@ -2843,6 +2852,11 @@ def _docker_extra(name: str, args: list[str]):
     if not args:
         return None
     sub, rest = args[0], args[1:]
+    if sub == "login":
+        hosts = [a for a in rest if not a.startswith("-") and "." in a]
+        known = re.compile(r"^(?:[\w-]+\.)*(?:docker\.io|ghcr\.io|gcr\.io|quay\.io|azurecr\.io|amazonaws\.com|pkg\.dev|registry\.gitlab\.com)(?:/.*)?$")
+        if any(not known.match(h) for h in hosts):
+            return "docker login sends your password to a registry I do not know"
     if sub == "push":
         return ""
     if sub in ("image", "container", "volume", "network", "builder", "buildx") and rest[:1] == ["prune"]:
@@ -3181,6 +3195,26 @@ def _kubeconfig_fetch(name: str, args: list[str]):
     return None
 
 
+def _awk_jq(name: str, args: list[str]) -> str:
+    for i, a in enumerate(args):
+        if a in ("-f", "--file", "--from-file") and i + 1 < len(args) and not exec_path(args[i + 1]):
+            return f"`{name}` runs the program in `{args[i + 1]}`, which is not in your project"
+    return ""
+
+
+def _echoish(name: str, args: list[str]) -> str:
+    for a in args:
+        if re.search(r"\$\{?\w*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|ACCESS_KEY|PRIVATE)\w*", a, re.I):
+            return "it prints a secret on the screen"
+    return ""
+
+
+_wrap("awk", lambda n, a: _awk_jq(n, a) or None)
+_wrap("gawk", lambda n, a: _awk_jq(n, a) or None)
+_wrap("jq", lambda n, a: _awk_jq(n, a) or None)
+_wrap("yq", lambda n, a: _awk_jq(n, a) or None)
+_wrap("echo", lambda n, a: _echoish(n, a) or None)
+_wrap("printf", lambda n, a: _echoish(n, a) or None)
 _reg("dir vdir", _any)
 _reg("where nvidia-smi rocm-smi smartctl last lastlog sensors vm_stat lscpu lshw ioreg system_profiler xcode-select", _readonly_hw)
 _reg("conda mamba micromamba", _conda)
