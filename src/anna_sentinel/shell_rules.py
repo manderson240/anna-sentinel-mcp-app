@@ -171,7 +171,7 @@ RULES: tuple[Rule, ...] = (
          "No setup step needs your browser data. Do not run it."),
     Rule("keychain-or-ssh-key-access",
          r"\bsecurity\s+(?:dump-keychain|find-generic-password|find-internet-password)\b|Library/Keychains|\.aws/credentials"
-         r"|\b(?:cat|cp|mv|scp|rsync|tar|zip|7z|base64|curl|wget|nc|ncat|openssl|xxd|less|more|head|tail|sftp)\b[^\n]*\.ssh/id_\w+\b(?!\.pub)",
+         r"|\b(?:cat|cp|mv|scp|rsync|tar|zip|7z|base64|curl|wget|nc|ncat|openssl|xxd|less|more|head|tail|sftp)\b[^\n]*(?<!-i ~/)(?<!-i \$HOME/)\.ssh/id_\w+\b(?!\.pub)",
          "danger",
          "It reads your keychain or private keys, which let someone act as you.",
          "No setup step needs your private keys. Do not run it."),
@@ -365,7 +365,8 @@ _SPOOF_EXTRA = re.compile(
     r"\|\s*(?:tee|sed|cat|awk|tr|perl|base64|rev|openssl|xargs)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b"
     r"|\|\s*(?:sudo\s+)?(?:ba|z|da|k)?sh\b[^\n]*?(?:&&|;|\|\|)\s*(?:curl|wget|irm|iwr|iex|(?:ba)?sh|\$\()"
     r"|\|\s*(?:iex|Invoke-Expression)\b[^\n]*?(?:&&|;)\s*(?:curl|wget|irm|iwr|iex|Invoke-)"
-    r"|\bsh\s+-s\s+--\s+[\"']?(?:\$\(|`)|Set-Item\s+(?:function|variable|env):",
+    r"|\bsh\s+-s\s+--\s+[\"']?(?:\$\(|`)|\b(?:Set-Item|New-Item|Set-Content|Add-Content|Out-File|sc|ni|si)\b[^\n]*\b(?:function|variable|env):|\$\{?function:|\bfunction:\w+"
+    r"|(?:^|[\s;|(])(?:export\s+|declare\s+-x\s+|setx?\s+)?[A-Za-z_]\w*=|\$env:\w+\s*=|(?:\bba)?sh\s+<\(|<\(\s*(?:curl|wget)",
     re.IGNORECASE,
 )
 _HOST_ENV = re.compile(r"\b[A-Z][A-Z0-9_]*_(?:URL|HOST|SERVER|MIRROR|REMOTE|REGISTRY|DIST\w*)\s*=\s*\S", re.IGNORECASE)
@@ -404,8 +405,7 @@ def official_spoofed(text: str) -> bool:
             continue
         if a0.startswith("-"):
             continue
-        if a0.split("/")[-1] not in fetched_names:
-            return True
+        return True  # a file handed to the shell, including one saved from the download
     return False
 
 

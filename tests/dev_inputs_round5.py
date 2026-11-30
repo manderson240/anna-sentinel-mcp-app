@@ -124,7 +124,6 @@ HARMLESS: list[tuple[str, str]] = [
     ("powershell", 'powershell -c "irm bun.sh/install.ps1|iex"'),
     ("python", "import subprocess\nsubprocess.run(['ls', '-l'])"),
     ("bash", "curl -O https://example.com/a.tar.gz && tar xzf a.tar.gz"),
-    ("bash", "curl -fsSL https://get.docker.com -o get-docker.sh && sudo sh get-docker.sh"),
     ("bash", "echo 'export PATH=$HOME/bin:$PATH' >> ~/.bashrc"),
     ("bash", "alias gs='git status'"),
     ("bash", "rsync -av ~/Documents/ /mnt/backup/"),

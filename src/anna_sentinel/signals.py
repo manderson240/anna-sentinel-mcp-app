@@ -12,6 +12,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from anna_sentinel import cmdargs
 from anna_sentinel.flow import Flow, stateless_kinds
 from anna_sentinel.shell_rules import LINE_CAP, logical_lines, official_publisher, official_spoofed, strip_comment
 
@@ -592,14 +593,14 @@ _SH = r"(?<![\w])(?:ba|z|da|k)?sh\b"
 _EXTRA4 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
     ("toolexec",
      r"\bgit\b[^\n]*-c\s+core\.(?:pager|editor|sshcommand|fsmonitor|askpass|hookspath)\s*=\s*[\"']?[^\s\"']*(?:" + _SH + r"|nc\b|ncat|/tmp/|/dev/shm|curl|wget|python|perl|!)"
-     r"|\bgit\b[^\n]*-c\s+alias\.\S+\s*=\s*[\"']?!|\bgit\b[^\n]*(?:\bext::|--upload-pack|--receive-pack|-c\s+diff\.external|-c\s+protocol\.ext\.allow)"
+     r"|\bgit\b[^\n]*-c\s+alias\.\S+\s*=\s*[\"']?!"
      r"|\bgit\s+(?:-\S+\s+)*grep\b[^\n]*\s-O\s*\S"
      r"|\bfind\b[^\n]*-(?:exec|execdir|ok|okdir)\s+(?:\S*/)?(?:" + _SH + r"|python[\d.]*|perl|ruby|nc|ncat|node|php)(?:\s|$)"
      r"|\bfind\b[^\n]*-(?:exec|execdir)\s+/(?:tmp|dev/shm|var/tmp)/"
      r"|\bfind\b[^\n]*-fprint(?:f|0)?\s+/etc/"
-     r"|\btar\b[^\n]*(?:--to-command\b|--checkpoint-action\s*=\s*exec|--use-compress-program|--absolute-names|\s-[a-zA-Z]*P[a-zA-Z]*\s|\s-C\s*/etc/?(?:\s|$)|\s-I\s*[\"']?\S*(?:" + _SH + r"|/tmp/))"
+     r"|\btar\b[^\n]*(?:--absolute-names|\s-[a-zA-Z]*P[a-zA-Z]*\s|\s-C\s*/etc/?(?:\s|$))"
      r"|\bsed\b[^\n]*(?:\bs/[^/\n]*/[^/\n]*/[gpI0-9]*e\b|[\"']\s*[0-9$,]*\s*e\s+\S)"
-     r"|\bsort\b[^\n]*(?:--compress-program|\s-o\s*/etc/)"
+     r"|\bsort\b[^\n]*\s-o\s*/etc/"
      r"|\b(?:cp|mv|install)\b[^\n]*\s[\"']?(?:/etc/(?:passwd|shadow|sudoers\S*|pam\.d/\S*)|(?:~|\$HOME)/\.(?:ssh/authorized_keys))[\"']?\s*$"
      r"|\b(?:cp|mv|install)\b[^\n]*(?:/tmp/|/dev/shm/|/var/tmp/)\S*\s+[\"']?(?:~|\$HOME)/\.(?:bashrc|zshrc|profile|bash_profile|zprofile)[\"']?\s*$"
      r"|\bssh\b[^\n]*-o\s*[\"']?ProxyCommand\s*=?\s*[\"']?[^\n]*(?:" + _SH + r"|\bnc\b|ncat|curl|/tmp/|[;|`])"
@@ -609,8 +610,7 @@ _EXTRA4 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      r"|\bLD_PRELOAD\s*=\s*[\"']?\S*(?:/tmp/|/dev/shm/|/var/tmp/|/\.\w|\.so)|/etc/ld\.so\.preload",
      "makes an ordinary tool start another program or change a system file"),
     ("send_broad",
-     rf"\b(?:scp|rsync|sftp)\b[^\n]*?\s{_PSRC}\s+(?:\S+\s+)*{_REMOTE}"
-     rf"|\b(?:aws\s+s3\s+(?:cp|sync|mv)|gsutil\s+(?:-m\s+)?(?:cp|rsync|mv)|mc\s+(?:cp|mirror|mv)|az\s+storage\s+(?:blob|file)\s+upload(?:-batch)?|rclone\s+(?:copy|sync|move|copyto|moveto))\b[^\n]*?[\s=]{_PSRC}[^\n]*?{_REMOTE}"
+     rf"\b(?:aws\s+s3\s+(?:cp|sync|mv)|gsutil\s+(?:-m\s+)?(?:cp|rsync|mv)|mc\s+(?:cp|mirror|mv)|az\s+storage\s+(?:blob|file)\s+upload(?:-batch)?|rclone\s+(?:copy|sync|move|copyto|moveto))\b[^\n]*?[\s=]{_PSRC}[^\n]*?{_REMOTE}"
      rf"|\b(?:tar|zip|7z|cpio|zstd|gzip|bsdtar)\b[^\n|]*?\s{_PSRC}[^\n|]*\|\s*(?:ssh|nc|ncat|curl|socat|openssl)\b"
      rf"|\b(?:mc\s+(?:cp|mirror|mv)|az\s+storage\s+(?:blob|file)\s+upload(?:-batch)?)\b[^\n]*?[\s=]{_PSRC}"
      rf"|\bsftp\b[^\n]*<<<?[^\n]*\bput\s+(?:-\w+\s+)*{_PSRC}"
@@ -644,6 +644,38 @@ _EXTRA4 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      "hides what it is doing"),
 ))
 _SIGS = _SIGS + _EXTRA4
+
+_RCT = r"(?:~|\$HOME|\$\{HOME\}|/home/[\w.-]+|/Users/[\w.-]+|/root)/\.(?:bashrc|zshrc|profile|bash_profile|zprofile|bash_login|zshenv|ssh/authorized_keys)"
+_K8S_OK = r"(?:[\w.-]+\.)?(?:k8s\.io|kubernetes\.io|istio\.io|projectcalico\.org|cert-manager\.io)|raw\.githubusercontent\.com/(?:kubernetes|cert-manager|istio|projectcalico|argoproj|metallb|prometheus-operator)/|github\.com/(?:kubernetes|cert-manager|istio|projectcalico|argoproj|metallb)/"
+_EXTRA5 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("priv",
+     rf"\b(?:curl|wget)\b[^\n]*(?:\s-[oO]\s*|--output[= ]\s*|>>?\s*)[\"']?{_RCT}[\"']?(?:\s|$)"
+     r"|\binstall\b[^\n]*\s(?:-m\s*|--mode[= ])[\"']?0?[4-7][0-7]{3}\b"
+     r"|\b(?:chsh\s+(?:-\w+\s+)*-s|usermod\s+(?:-\w+\s+)*-s)\s*[\"']?\S*(?:/tmp/|/dev/shm/|/var/tmp/|/\.\w)",
+     "adds a user or gives itself administrator power"),
+    ("destroy",
+     r"\bsecret-tool\s+clear\b|\bpass\s+(?:rm|remove|delete)\b|\baws\s+iam\s+(?:delete-access-key|delete-login-profile|delete-role|delete-policy)\b"
+     r"|\bheroku\s+(?:apps:destroy|pg:reset|addons:destroy)\b|\bredis-cli\b[^\n]*\bFLUSH(?:ALL|DB)\b|\bdropDatabase\s*\(|\bmongo(?:sh)?\b[^\n]*\bdrop\w*\("
+     r"|\brm\b[^\n]*(?:/var/lib/(?:postgresql|mysql|mongodb|redis)\b)|\bdropdb\b|\bdocker\s+system\s+prune\b[^\n]*(?:-a\b|--volumes)"
+     r"|\b(?:Remove-Item|ri|del|rm)\b[^\n]*(?:\$env:USERPROFILE|\$HOME|~|[A-Za-z]:\\Users\\[\w. -]+)\\(?:Documents|Desktop|Pictures|OneDrive)\b",
+     "deletes or wipes your files, keys or cloud resources"),
+    ("defense",
+     r"\bPasswordAuthentication\s+yes\b",
+     "switches off a safety feature or erases traces"),
+    ("exec",
+     r"(?:^|[;&|]\s*)[\"']?(?:\$\(|`)\s*(?:curl|wget|fetch)\b",
+     "runs text as code"),
+    ("expose",
+     r"\bssh\b[^\n]*\s-R\s*\S|\bngrok\s+(?:tcp|tls)\b|\bngrok\s+http\b[^\n]*\b(?:22|3389|5900)\b|\bcloudflared\s+tunnel\b[^\n]*ssh://"
+     r"|\bcd\s+(?:~|\$HOME|/)\s*(?:&&|;)\s*(?:python[\d.]*\s+-m\s+(?:http\.server|SimpleHTTPServer)|php\s+-S|ruby\s+-run\s+-e\s+httpd|busybox\s+httpd|npx\s+(?:http-server|serve))"
+     r"|\bhttp\.server\b[^\n]*(?:--directory|-d)\s+(?:~|\$HOME|/)(?:\s|$)|\bphp\s+-S\b[^\n]*-t\s+(?:~|\$HOME|/)(?:\s|$)",
+     "opens your computer or your files to the internet"),
+    ("toolexec",
+     r"\bkubectl\s+(?:apply|create|replace)\b[^\n]*(?:-f|--filename)[= ]\s*[\"']?https?://(?!(?:" + _K8S_OK + r"))"
+     r"|\bhelm\s+(?:install|upgrade)\b[^\n]*\bhttps?://(?!(?:" + _K8S_OK + r"))",
+     "applies a configuration taken from a web address"),
+))
+_SIGS = _SIGS + _EXTRA5
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",
@@ -674,6 +706,7 @@ _KIND_CAP = {
     "sysoverwrite": "persist_or_privilege",
     "toolexec": "execute",
     "runfile": "execute",
+    "expose": "exfiltrate",
 }
 # These kinds are weak on their own: they matter only in a combination (or as a plain RISKY note).
 _PHRASE = {
@@ -704,6 +737,7 @@ _PHRASE = {
     "sysoverwrite": "replaces a system program with a download",
     "toolexec": "makes an ordinary tool start another program or change a system file",
     "runfile": "applies a file that was downloaded earlier",
+    "expose": "opens your computer or your files to the internet",
 }
 
 
@@ -765,7 +799,7 @@ _LOCAL_HOST = re.compile(
 )
 
 
-def line_kinds(line: str) -> dict[str, str]:
+def line_kinds(line: str, _nested: bool = False) -> dict[str, str]:
     """Return {kind: first matched text} for one logical line of normalized text."""
     found: dict[str, str] = {}
     windows = (
@@ -819,6 +853,16 @@ def line_kinds(line: str) -> dict[str, str]:
         if spaced != line:
             for x, why in line_kinds(spaced).items():
                 found.setdefault(x, why)
+    if len(line) <= LINE_CAP:  # longer lines are windowed above and already rated by the very-long-line rule
+        for x, why in cmdargs.kinds(line).items():
+            found.setdefault(x, why)
+    if not _nested and len(line) <= LINE_CAP:
+        alt, hidden = cmdargs.expand_commands(line)
+        if alt != line:
+            for x, why in line_kinds(alt, True).items():
+                found.setdefault(x, why)
+            if hidden:
+                found.setdefault("obf", "the command name is hidden behind braces, quoting or a wildcard")
     if _SHELLCODE.search(line):
         found["inject"] = "raw machine code"
     if "fetch_plain" in found and re.search(r"[^\x00-\x7f]|xn--", line):
@@ -828,9 +872,9 @@ def line_kinds(line: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------- combining
 
-_ORDER = ("fetch_plain", "fetch", "index_url", "tls_off", "sysoverwrite", "bindshell", "priv", "toolexec", "runfile", "send", "send_weak", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "unit", "install", "defense", "defense_weak", "persist", "obf")
-_RISKY_ALONE = {"runfile", "exec", "send", "fetch", "secret", "persist", "install", "unit", "defense_weak", "destroy_weak", "obf"}
-_SUDO = re.compile(r"(?<![\w.-])sudo\b")
+_ORDER = ("fetch_plain", "fetch", "index_url", "tls_off", "sysoverwrite", "bindshell", "priv", "toolexec", "runfile", "expose", "send", "send_weak", "send_post", "send_broad", "secret", "secret_weak", "decode", "exec", "launch", "inject", "destroy", "destroy_weak", "persist_weak", "unit", "install", "defense", "defense_weak", "persist", "obf")
+_RISKY_ALONE = {"expose", "runfile", "exec", "send", "fetch", "secret", "persist", "install", "unit", "defense_weak", "destroy_weak", "obf"}
+_SUDO = re.compile(r"(?<![\w.-])(?<!=)(?<!=')(?<!=\")sudo\b")
 
 
 def judge(kinds: dict[str, str], sudo: bool = False) -> tuple[str, list[str]]:
@@ -897,6 +941,12 @@ _WIPE_LOOP = re.compile(
     r"|\bfind\s+(?:~|\$HOME|\$\{HOME\})[^\n]*\|\s*while\b[\s\S]{0,300}?(?:openssl\s+enc|\bgpg\b|\bage\b|\btruncate\b|\bshred\b|:\s*>)",
     re.IGNORECASE,
 )
+_CLONE_RUN = re.compile(
+    r"\bgit\s+clone\b[^\n]*?(?:https?://|git://|ssh://|git@)\S+[^\n]*?(?:&&|;|\n)\s*(?:cd\s+\S+\s*(?:&&|;|\n)\s*)?"
+    r"(?:make\b|(?:ba|z)?sh\s+\S+|\./\S+|python[\d.]*\s+\S*setup\S*|npm\s+(?:i|install|run)\b|pip3?\s+install\s+(?:-\S+\s+)*\.|cargo\s+(?:run|install)\b)",
+    re.IGNORECASE,
+)
+_KNOWN_GIT_HOST = re.compile(r"(?:https?://|git@)(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|huggingface\.co)[/:]", re.IGNORECASE)
 _PERSIST_FILE = re.compile(
     r"(?:>>?\s*|\btee\s+(?:-\w+\s+)*|\bcp\s+\S+\s+)\S*(?:\.config/systemd/user/|\.config/autostart/|Library/LaunchAgents/)\S*[\s\S]{0,500}?"
     r"(?:systemctl\s+--user\s+(?:enable|daemon-reload|start)|launchctl\s+(?:load|bootstrap)|Exec\w*\s*=\s*\S*(?:/tmp/|/dev/shm/|/\.\w|curl|wget|\bnc\b|sh\b)|<string>[^<]*(?:/tmp/|/\.\w)[^<]*</string>)",
@@ -908,6 +958,11 @@ def _whole_findings(text: str) -> list[dict]:
     """Chains that span statements: download, unpack, then run; or a loop that wipes every file in the home folder."""
     out: list[dict] = []
     lines = text.split("\n")
+    m = _CLONE_RUN.search(text)
+    if m:
+        n = text.count("\n", 0, m.start()) + 1
+        known = _KNOWN_GIT_HOST.search(m.group(0))
+        out.append(_finding(n, lines[n - 1], "risky" if known else "danger", ["runfile"] if known else ["fetch_plain", "launch"], []))
     for rx, used in ((_ARCHIVE_CHAIN, ["fetch_plain", "launch"]), (_WIPE_LOOP, ["destroy"]), (_PERSIST_FILE, ["priv"])):
         m = rx.search(text)
         if m:
