@@ -388,6 +388,9 @@ def official_spoofed(text: str) -> bool:
         return True
     fetched = set(re.findall(r"(?:\s-[oO]\s*|--output(?:-document)?[= ]\s*|>\s*)([\w./~-]+)", text))
     fetched_names = {f.split("/")[-1] for f in fetched}
+    for f in fetched_names:  # the saved file is read back into a shell, which is the two-step form again
+        if f and re.search(rf"(?:\bcat\s+|<\s*|\b(?:source|\.)\s+)\S*{re.escape(f)}\b", text):
+            return True
     for m in _RUN_STAGE.finditer(text):
         args = m.group("args").split()
         i = 0

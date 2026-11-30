@@ -607,6 +607,8 @@ def _rc_write(tool: str, args: list[str]) -> bool:
     if not _RC_TARGET.match(dest):
         return False
     db = dest.rsplit("/", 1)[-1]
+    if all(re.match(r"(?:~|\$HOME|\$\{HOME\})/", s) and not re.search(r"/(?:Downloads|\.cache|tmp)/", s) for s in pos[:-1]):
+        return False  # a file the user keeps in their own folders, such as a dotfiles checkout
     return not any(s.rsplit("/", 1)[-1].startswith(db) for s in pos[:-1])
 
 

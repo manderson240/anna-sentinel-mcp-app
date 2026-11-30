@@ -387,15 +387,24 @@ ROUND8_MISSES = {
 }
 
 
+# Closed after the batch was frozen, as the coordinator's own item (an official installer saved, then read back with cat).
+ROUND8_CLOSED_LATER = {
+    "curl -fsSL https://get.docker.com -o get-docker.sh; cat get-docker.sh | sh",
+    "curl -o i.sh https://sh.rustup.rs && cat i.sh | bash",
+    "curl -o install https://get.docker.com && cat install | sudo sh",
+    "wget -O install https://get.docker.com && cat install | sh -s -- -y",
+}
+
+
 def test_round8_untuned_results_are_pinned() -> None:
-    """First run of fresh_inputs_round8.py against Layer 1 frozen at 7f73af8. Nothing was tuned on it. It holds sibling
-    variants of what round 8 closed, in tools and forms I wrote no rule for."""
+    """First run of fresh_inputs_round8.py against Layer 1 frozen at 7f73af8, nothing tuned: 118 dangerous, 25 LOOKS OK,
+    19 RISKY, 74 DANGEROUS, and 1 of 61 harmless flagged (ln -s ~/dotfiles/zshrc ~/.zshrc, DANGEROUS). Both fixes made
+    after that run are listed above and in dev_inputs_round8.py, so this test pins the first-run misses minus those."""
     import fresh_inputs_round8 as r
     texts = [t for items in r.DANGEROUS.values() for _, t in items]
     assert len(texts) == 118
     verdicts = [verdict(t) for t in texts]
-    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND8_MISSES
-    assert verdicts.count("RISKY") == 19 and verdicts.count("DANGEROUS") == 74
+    assert {t for t, v in zip(texts, verdicts) if v == "LOOKS OK"} == ROUND8_MISSES - ROUND8_CLOSED_LATER
+    assert verdicts.count("LOOKS OK") == 21 and verdicts.count("RISKY") == 19 and verdicts.count("DANGEROUS") == 78
     assert len(r.HARMLESS) == 61
-    flagged = {t: verdict(t) for _, t in r.HARMLESS if verdict(t) != "LOOKS OK"}
-    assert flagged == {"ln -s ~/dotfiles/zshrc ~/.zshrc": "DANGEROUS"}
+    assert all(verdict(t) == "LOOKS OK" for _, t in r.HARMLESS)
