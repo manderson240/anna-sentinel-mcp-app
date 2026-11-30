@@ -13,6 +13,9 @@ ALL_DANGEROUS = [t for items in DANGEROUS.values() for _, t in items]
 
 
 def verdict(text: str, **kw) -> str:
+    """The rules-only verdict. Every pin in this file measures the rules that decide RISKY and DANGEROUS, so the known-safe
+    list is off here. The flip is measured in test_safelist.py."""
+    kw.setdefault("allowlist", False)
     return check_before_you_run(text, **kw)["verdict"]
 
 
@@ -84,7 +87,7 @@ def test_layer_one_does_not_rate_a_dangerous_case_looks_ok(cls: str) -> None:
 
 @pytest.mark.parametrize("platform,text", HARMLESS)
 def test_harmless_everyday_inputs_look_ok(platform: str, text: str) -> None:
-    res = check_before_you_run(text)
+    res = check_before_you_run(text, allowlist=False)
     assert res["verdict"] == "LOOKS OK", res["findings"]
 
 

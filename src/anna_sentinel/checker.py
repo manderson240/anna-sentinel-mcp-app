@@ -12,6 +12,7 @@ from anna_sentinel.py_check import python_findings
 from anna_sentinel.py_signals import python_signals
 from anna_sentinel.second_opinion import Sampler, ask
 from anna_sentinel.signals import analyze, normalize
+from anna_sentinel import safelist
 
 warnings.filterwarnings("ignore", category=SyntaxWarning)  # pasted text is parsed, never run
 
@@ -71,6 +72,21 @@ def _python_c_findings(text: str, rules: tuple[Rule, ...]) -> list[dict]:
     return out
 
 
+def _not_on_safe_list(language: str, text: str, normalized: str, findings: list[dict]) -> list[dict]:
+    """The flip: nothing is LOOKS OK unless every command and option is known safe. Unknown means RISKY."""
+    if language == "python":
+        found = safelist.python_unknowns(text)
+    elif language == "powershell":
+        found = safelist.powershell_unknowns(text)
+    else:
+        official = frozenset(f["line"] for f in findings if f["rule"] == "official-installer")
+        found = safelist.unknowns(normalized, official)
+    return [{"rule": "not-on-safe-list", "severity": "risky", "line": n, "text": ln,
+             "why": why if why.endswith(".") else why + ".",
+             "safer": "Check what this command does before you run it. It is not on my list of known-safe commands."}
+            for n, ln, why in found[:20]]
+
+
 def _verdict(findings: list[dict]) -> str:
     if any(f["severity"] == "danger" for f in findings):
         return "DANGEROUS"
@@ -85,7 +101,7 @@ def _shown(line: str) -> str:
 def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
     head = {"DANGEROUS": "## DANGEROUS. Do not run this.",
             "RISKY": "## RISKY. Read it closely before you run it.",
-            "LOOKS OK": "## LOOKS OK. I found nothing risky in what this can do."}[verdict]
+            "LOOKS OK": "## LOOKS OK. Every command and option in it is on my known-safe list."}[verdict]
     names = {"shell": "bash or zsh", "powershell": "PowerShell", "python": "Python"}
     by_line: dict[int, list[dict]] = {}
     for f in findings:
@@ -150,7 +166,7 @@ def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id:
 
 def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals: bool = True,
                          disabled: frozenset[str] = frozenset(), sampler: Sampler | None = None,
-                         invoke_id: str = "") -> dict[str, Any]:
+                         invoke_id: str = "", allowlist: bool = True) -> dict[str, Any]:
     """Layer 1 runs offline. `signals=False` runs the rule table alone and `disabled` switches capabilities off (tests).
     Layer 2 runs only when a `sampler` is given and Layer 1 said LOOKS OK or RISKY. It can only raise the verdict."""
     text = clean(str(text))
@@ -186,6 +202,8 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         if signals:
             sig = analyze(text, disabled)[0]
     findings = _merge(findings, sig)
+    if signals and allowlist and not disabled and _verdict(findings) == "LOOKS OK":
+        findings += _not_on_safe_list(language, text, norm.text, findings)
     if too_long:
         findings.append({"rule": "input-too-long", "severity": "risky", "line": 1, "text": text.split("\n", 1)[0],
                          "why": f"I only read the first {MAX_CHARS} characters, so the rest is unchecked.",

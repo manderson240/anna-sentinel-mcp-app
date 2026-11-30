@@ -10,12 +10,18 @@ from pathlib import Path
 
 import pytest
 
-from anna_sentinel.checker import BLOCK_MAX, TOTAL_MAX, check_before_you_run, detect_language
+from functools import partial
+
+from anna_sentinel.checker import BLOCK_MAX, TOTAL_MAX, check_before_you_run as _check, detect_language
 from anna_sentinel.executa_plugin import handle_executa_request
 from anna_sentinel.mock_hub import generate_attestation_receipt
 from anna_sentinel.shell_rules import RULES
 
 ROOT = Path(__file__).resolve().parents[1]
+
+# These tests pin the rules that decide RISKY and DANGEROUS, so they run without the known-safe list. The flip is tested
+# in test_safelist.py.
+check_before_you_run = partial(_check, allowlist=False)
 
 # (text, expected rule id, expected verdict)
 BAD = [
