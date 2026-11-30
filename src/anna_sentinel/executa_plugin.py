@@ -28,7 +28,7 @@ EXECUTA_MANIFEST: dict[str, Any] = {
     "tools": [
         {
             "name": "check_before_you_run",
-            "description": "Check a pasted terminal command or script (bash, zsh, PowerShell or Python) before the user runs it. Returns DANGEROUS, RISKY or LOOKS OK with the flagged lines, why, and a safer alternative. Static check only, it can miss things.",
+            "description": "Check a pasted terminal command or script (bash, zsh, PowerShell or Python) before the user runs it. Returns DANGEROUS, RISKY or LOOKS OK with the flagged lines, why, and a safer alternative. Rule and capability check that can miss things. When Anna sampling is available it may also ask your Anna model for a second opinion that can only raise the verdict.",
             "parameters": [
                 {"name": "text", "type": "string", "description": "The command or script exactly as pasted", "required": True}
             ],

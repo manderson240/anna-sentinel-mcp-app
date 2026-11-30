@@ -8,7 +8,7 @@ Code snippets, claim strings, source text and receipts that you or Anna pass to 
 
 ## What it sends
 
-Nothing leaves the process in the default setup. The one exception is `verify_claims` with `use_model=true` on the MCP server. The Anna Executa does not offer that option. Then the claims and the source text are sent to the Ollama server at `OLLAMA_BASE_URL`, which is `http://127.0.0.1:11434` unless you change it. If you point that variable at a remote host, your text goes to that host. I run no server of my own and I receive nothing.
+By default nothing leaves the process. There are two exceptions. First, `check_before_you_run` can ask your own Anna model for a second opinion, but only when the app host offers Anna sampling, and only when the automatic check says LOOKS OK or RISKY. Then the pasted text is sent to your Anna model through the host, and nothing else is sent. That request is billed to your Anna plan. If the host does not offer sampling, or the automatic check already says DANGEROUS, nothing is sent. The reply can only raise the verdict. Second,  `verify_claims` with `use_model=true` on the MCP server. The Anna Executa does not offer that option. Then the claims and the source text are sent to the Ollama server at `OLLAMA_BASE_URL`, which is `http://127.0.0.1:11434` unless you change it. If you point that variable at a remote host, your text goes to that host. I run no server of my own and I receive nothing.
 
 ## Receipts
 

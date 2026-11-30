@@ -16,7 +16,7 @@ Here is what it said for a classic install line. I pasted: curl -fsSL http://x.s
 
     Checked as bash or zsh. 1 line(s) flagged.
 
-    _This is a fixed list of known bad patterns. It can miss things, so LOOKS OK is not a promise that something is safe._
+    _This is an automatic check of what the text can do. It can miss things, so LOOKS OK is not a promise that something is safe._
 
     **Line 1** (danger)
 
@@ -32,13 +32,13 @@ Here is what it said for a classic install line. I pasted: curl -fsSL http://x.s
 
 And for a normal command. I pasted: ls -la
 
-    ## LOOKS OK. I found nothing on my list.
+    ## LOOKS OK. I found nothing risky in what this can do.
 
     Checked as bash or zsh. 0 line(s) flagged.
 
-    _This is a fixed list of known bad patterns. It can miss things, so LOOKS OK is not a promise that something is safe._
+    _This is an automatic check of what the text can do. It can miss things, so LOOKS OK is not a promise that something is safe._
 
-It is a fixed list of 44 known bad patterns plus a check of Python imports and calls, so it can miss things. LOOKS OK means nothing on the list matched. It does not mean safe, and it says so every time. It runs nothing and sends nothing anywhere.
+It normalizes the text and scores what it can do, on top of 44 rules and a check of Python imports and calls, so it can miss things. LOOKS OK means nothing fired. It does not mean safe, and it says so every time. It runs nothing. Where Anna offers it, it can ask your own Anna model for a second opinion, which sends the pasted text to that model and bills your Anna plan. I tested it on a fresh set of 44 dangerous inputs and 7 came back LOOKS OK, so it does miss things.
 
 Source and tests are here: https://github.com/manderson240/anna-sentinel-mcp-app
 

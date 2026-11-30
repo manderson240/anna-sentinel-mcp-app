@@ -40,7 +40,7 @@ Mike Anderson
 
 ### On Anna
 
-Published with the `anna-app` CLI as `@cohezion/anna-sentinel` (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is built and tested locally in the repo and is not cut or in review. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a table of 44 rules for bash, zsh and PowerShell plus a plain English Python check built on the AST.
+Published with the `anna-app` CLI under my developer handle (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is built and tested locally in the repo and is not cut or in review. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a text normalizer, a score of what the text can do, 44 rules for bash, zsh and PowerShell and a plain English Python check built on the AST. It can also ask the user's Anna model for a second opinion that can only raise the verdict.
 
 ### Why I built this
 
@@ -52,11 +52,11 @@ An agent that writes or runs code needs a cheap check before it acts, and an age
 
 ### Verification
 
-`uv run pytest -q` prints `385 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `521 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 
-The AST audit is static and is not a sandbox, and its module list is a blocklist. The claim check is word overlap with a negation flag, so it marks "revenue grew" as supported by "revenue fell". Receipts use a public development key unless `ANNA_SENTINEL_SECRET_KEY` is set, so a receipt from an installed copy can be forged and is a checksum, not an attestation. The 1.2.0 receipt says `signed_with_default_key: true` in that case. The 1.2.0 rule table is a list of known bad patterns, so it can miss things and LOOKS OK does not mean safe. The model path needs Ollama and has no measured result here. Version 1.1.2 is submitted for Anna Marketplace review as `@cohezion/anna-sentinel` and goes live only after a reviewer approves it. It has no users yet. The organizer's grants need Marketplace publishing and 200 or more Qualified App monthly active users, and qualification is open until March 31, 2027. This BUIDL window closes November 30, 2026 at 15:59 UTC.
+The AST audit is static and is not a sandbox, and its module list is a blocklist. The claim check is word overlap with a negation flag, so it marks "revenue grew" as supported by "revenue fell". Receipts use a public development key unless `ANNA_SENTINEL_SECRET_KEY` is set, so a receipt from an installed copy can be forged and is a checksum, not an attestation. The 1.2.0 receipt says `signed_with_default_key: true` in that case. The 1.2.0 check can miss things and LOOKS OK does not mean safe. On a fresh untuned set of 44 dangerous inputs, 7 came back LOOKS OK and 0 of 26 harmless inputs were falsely flagged. The AI second opinion bills the user's Anna plan, sends the pasted text to the user's Anna model, and is only tested against a mock. The model path needs Ollama and has no measured result here. Version 1.1.2 is submitted for Anna Marketplace review under my developer handle and goes live only after a reviewer approves it. It has no users yet. The organizer's grants need Marketplace publishing and 200 or more Qualified App monthly active users, and qualification is open until March 31, 2027. This BUIDL window closes November 30, 2026 at 15:59 UTC.
 
 ### Future roadmap
 

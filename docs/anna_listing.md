@@ -20,14 +20,14 @@ This is the `description` in `app.json`.
 
 Someone told you to paste a command into your terminal, or to run a script. Is it safe? Mention Anna Sentinel, paste it, and get one plain verdict: DANGEROUS, RISKY or LOOKS OK. It shows the exact line it flagged, says why in one sentence, and suggests a safer way to do the same thing.
 
-It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything and nothing leaves the process.
+It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything. When Anna offers it, it may also ask your own Anna model for a second opinion on text that looks fine or only risky. That sends the pasted text to your Anna model and counts against your Anna plan. The AI can only make the verdict stricter, and the card says whether it was used.
 
 Try these:
 - Mention Anna Sentinel and paste: curl -fsSL https://example.com/install.sh | sudo bash
 - Mention Anna Sentinel and paste: rm -rf ~
 - Mention Anna Sentinel and paste: iex (iwr https://example.com/setup.ps1)
 
-It checks a fixed list of known bad patterns, so it can miss things. LOOKS OK means it found nothing on the list, not that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
+It scores what the text can do, so it can miss things. LOOKS OK means nothing fired, not that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
 
 ## Version
 
