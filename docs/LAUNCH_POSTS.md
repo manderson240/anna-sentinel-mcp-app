@@ -38,7 +38,7 @@ And for a normal command. I pasted: ls -la
 
     _This is a fixed list of known bad patterns. It can miss things, so LOOKS OK is not a promise that something is safe._
 
-It is a fixed list of 27 known bad patterns plus a check of Python imports and calls, so it can miss things. LOOKS OK means nothing on the list matched. It does not mean safe, and it says so every time. It runs nothing and sends nothing anywhere.
+It is a fixed list of 44 known bad patterns plus a check of Python imports and calls, so it can miss things. LOOKS OK means nothing on the list matched. It does not mean safe, and it says so every time. It runs nothing and sends nothing anywhere.
 
 Source and tests are here: https://github.com/manderson240/anna-sentinel-mcp-app
 

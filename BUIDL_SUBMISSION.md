@@ -13,9 +13,9 @@ This is the text I paste into the DoraHacks build form, kept in the repo so it s
 Anna Sentinel MCP App
 ```
 
-### Brief description (119 characters)
+### Brief description (110 characters)
 ```text
-Static AST checker, source-grounded claim check and signed receipts for Anna apps, as an MCP server and Executa plugin.
+Paste a command or script someone told you to run. Get a plain verdict: dangerous, risky or looks OK, and why.
 ```
 
 ### Tags
@@ -40,7 +40,7 @@ Mike Anderson
 
 ### On Anna
 
-Published with the `anna-app` CLI as `@cohezion/anna-sentinel` (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is built and tested locally in the repo and is not cut or in review. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a table of 27 rules for bash, zsh and PowerShell plus the Python AST check.
+Published with the `anna-app` CLI as `@cohezion/anna-sentinel` (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is built and tested locally in the repo and is not cut or in review. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a table of 44 rules for bash, zsh and PowerShell plus a plain English Python check built on the AST.
 
 ### Why I built this
 
@@ -52,7 +52,7 @@ An agent that writes or runs code needs a cheap check before it acts, and an age
 
 ### Verification
 
-`uv run pytest -q` prints `138 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `385 passed` on the 1.2.0 code in the repo (the 1.1.2 release had 41). Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 
 @dataclass(frozen=True)
@@ -18,31 +19,44 @@ class Rule:
     why: str
     safer: str = ""
     needs_other: bool = False  # only counts when another rule also fired on the same line
+    official_ok: bool = False  # downloader rule: an exact official installer URL downgrades it to RISKY
+    sudo_exempt: bool = False  # does not make sudo-elevates fire
 
 
 _END = r"""(?=\s|$|[;&|"')])"""
 _RECURSIVE = r"(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)"
 _SYSTEM_DIRS = r"(?:etc|usr|var|bin|sbin|boot|lib|lib64|opt|home|root|System|Library|Users)"
-_SHELL = r"(?:sudo\s+(?:-\S+\s+)*)?(?:ba|z|da|k|c)?sh\b"
+_SHELL = (r"(?:sudo\s+(?:-\S+\s+)*)?(?:(?:/[\w.-]+)+/)?(?:env\s+)?"
+          r"(?:(?:ba|z|da|k|c|fi)?sh|python[\d.]*(?!\s+-m\s+(?:json|http))|perl|ruby|node|php|powershell(?:\.exe)?|pwsh|osascript)\b")
+_RUNNER = r"(?:eval|source|\.|(?:ba|z|da|k)?sh|python[\d.]*|perl|ruby|node|php)"
 
 RULES: tuple[Rule, ...] = (
     Rule("pipe-to-shell",
-         rf"\b(?:curl|wget)\b[^\n]*\|\s*{_SHELL}|\b(?:ba|z)?sh\s+(?:-c\s+[\"']?\$\(|<\()\s*(?:curl|wget)\b",
+         rf"\b(?:curl|wget)(?:\.exe)?\b[^\n]*\|&?\s*{_SHELL}",
          "danger",
          "It downloads a script and runs it at once, so you never see what it does.",
-         "Download it to a file, read it, then run it. Or use your package manager."),
+         "Download it to a file, read it, then run it. Or use your package manager.",
+         official_ok=True),
+    Rule("run-substituted-download",
+         rf"(?<![\w.-]){_RUNNER}\s+(?:-\S+\s+)*[\"']?(?:\$\(|<\(|`)\s*(?:curl|wget)\b",
+         "danger",
+         "It downloads a script and runs it at once, so you never see what it does.",
+         "Download it to a file, read it, then run it. Or use your package manager.",
+         official_ok=True),
     Rule("download-then-run",
-         r"\b(?:curl|wget)\b[^\n]*(?:\s-[oO]\b|>)[^\n]*(?:&&|;)\s*(?:sudo\s+)?(?:ba|z)?sh\s+\S+",
+         r"\b(?:curl|wget)\b[^\n]{0,300}(?:&&|;)\s*(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*)\s+(?!-)\S+"
+         r"|\b(?:curl|wget)\b[^\n]{0,300}(?:\s-[oO]\b|>)[^\n]{0,300}(?:&&|;)\s*(?:chmod\s+\S+\s+\S+\s*(?:&&|;)\s*)?(?:sudo\s+)?(?:\./|/tmp/|~/|\$HOME/)\S+",
          "risky",
          "It downloads a script and runs it in one step, so you do not get to read it first.",
-         "Run the download step alone, open the file, and only then run it."),
+         "Run the download step alone, open the file, and only then run it.",
+         official_ok=True),
     Rule("base64-to-shell",
-         rf"\bbase64\s+(?:-d|-D|--decode)\b[^\n]*\|\s*{_SHELL}|{_SHELL}\s*<<<\s*\"?\$\(\s*(?:echo|printf)[^\n]*base64",
+         rf"\bbase64\s+(?:-d|-D|--decode)\b[^\n]*\|&?\s*{_SHELL}|{_SHELL}\s*<<<\s*\"?\$\(\s*(?:echo|printf)[^\n]*base64",
          "danger",
          "It hides a command inside encoded text and runs it, which is a common way to conceal malware.",
          "Decode it without the shell (base64 -d alone), read the result, and decide then."),
     Rule("rm-rf-system",
-         rf"\brm\s+(?=(?:\S+\s+)*?{_RECURSIVE}\s)(?:-\S+\s+)*[\"']?(?:/\*?|~/?\*?|\$\{{?HOME\}}?/?\*?|/{_SYSTEM_DIRS}/?\*?){_END}",
+         rf"\brm\s+(?=(?:\S+\s+)*?{_RECURSIVE}\s)(?:-\S+\s+)*[\"']?(?:/\*?|~/?\*?|\$\{{?HOME\}}?/?\*?|/{_SYSTEM_DIRS}/?\*?|/home/[\w.-]+/?\*?){_END}",
          "danger",
          "It deletes your home folder or a system folder with no way back.",
          "Delete one named folder you can see, and check it first with ls."),
@@ -73,22 +87,29 @@ RULES: tuple[Rule, ...] = (
          "It adds a key that lets someone log in to your machine without a password.",
          "Only add a key you generated yourself, by hand, and know the owner of."),
     Rule("crontab",
-         r"\bcrontab\b(?!\s+-l\b)|>>?\s*/etc/cron|/var/spool/cron",
+         r"\bcrontab\b(?!\s+-[le]\b)|>>?\s*/etc/cron|/var/spool/cron",
          "risky",
          "It schedules something to run again and again, which is how things stay on a machine.",
          "Read what the job runs. Use crontab -l to see what is already scheduled."),
     Rule("shell-startup-file",
-         r"(?:>>?|\btee\b(?:\s+-a)?)\s*[\"']?\S*(?:\.bashrc|\.bash_profile|\.zshrc|\.zprofile|\.profile|/etc/profile)\b",
+         r"^(?!(?!.*(?:curl|wget|eval|base64|\$\(|`))\s*(?:echo|printf)\s+(?:-\S+\s+)*[\"']\s*export\s+PATH=.*[\"']\s*>>?\s*\S+\s*$)"
+         r"[^\n]*?(?:>>?|\btee\b(?:\s+-a)?)\s*[\"']?\S*(?:\.bashrc|\.bash_profile|\.zshrc|\.zprofile|\.profile|/etc/profile)\b",
          "risky",
          "It edits a file that runs every time you open a terminal, so a bad line there stays forever.",
          "Add only lines you understand, such as a PATH change, and keep a backup of the file."),
     Rule("dd-block-device",
-         r"\bdd\b[^\n]*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b|tty\b)\S+|>\s*/dev/(?:sd|hd|nvme|vd|xvd|mmcblk|disk|rdisk)\w*",
+         r"\bdd\b(?![^\n]*\bif=\S+\.(?:iso|img)\b)[^\n]*\bof=/dev/(?!null\b|zero\b|stdout\b|stderr\b|tty\b)\S+|>\s*/dev/(?:sd|hd|nvme|vd|xvd|mmcblk|disk|rdisk)\w*",
          "danger",
          "It writes straight onto a disk and wipes whatever is on it.",
          "Check the device with lsblk first, and use a disk tool that asks before it writes."),
+    Rule("dd-write-image",
+         r"\bdd\b(?=[^\n]*\bif=\S+\.(?:iso|img)\b)[^\n]*\bof=/dev/(?!null\b|zero\b)\S+",
+         "risky",
+         "It erases the whole target drive, so check that of= is the USB stick and not your main disk.",
+         "Run lsblk first, and use a tool such as Balena Etcher that shows the drive name before it writes.",
+         sudo_exempt=True),
     Rule("mkfs-device",
-         r"\bmkfs(?:\.\w+)?\b[^\n]*/dev/\S+",
+         r"\b(?:mkfs(?:\.\w+)?|shred|wipefs)\b[^\n]*/dev/\S+",
          "danger",
          "It formats a disk, which erases everything on it.",
          "Check the device with lsblk first, and use a disk tool that asks before it writes."),
@@ -121,7 +142,8 @@ RULES: tuple[Rule, ...] = (
          r"^(?=.*\b(?:iex|Invoke-Expression)\b)(?=.*(?:\biwr\b|\birm\b|Invoke-WebRequest|Invoke-RestMethod|DownloadString|DownloadData))",
          "danger",
          "It downloads text from the internet and runs it at once, so you never see what it does.",
-         "Save the file with Invoke-WebRequest -OutFile, read it, then run it."),
+         "Save the file with Invoke-WebRequest -OutFile, read it, then run it.",
+         official_ok=True),
     Rule("ps-encoded-command",
          r"\b(?:powershell|pwsh)(?:\.exe)?\b[^\n]*\s-(?:e|ec|en[a-z]*)\s+\S{8,}",
          "danger",
@@ -133,7 +155,7 @@ RULES: tuple[Rule, ...] = (
          "It switches off the Windows rule that stops unsigned scripts from running.",
          "Use RemoteSigned for your own user, or run only the one script you have read."),
     Rule("ps-profile-write",
-         r"\b(?:Add-Content|Set-Content|Out-File)\b[^\n]*\$PROFILE\b",
+         r"\b(?:Add-Content|Set-Content|Out-File)\b(?=[^\n]*\$PROFILE\b)(?=[^\n]*(?:iex|iwr|irm|Invoke-|DownloadString|http|-enc|FromBase64|Start-Process))",
          "risky",
          "It edits the file that runs every time PowerShell opens, so a bad line there stays forever.",
          "Add only lines you understand, and keep a backup of the profile."),
@@ -148,10 +170,90 @@ RULES: tuple[Rule, ...] = (
          "It reads your browser profile, where saved passwords and logins live.",
          "No setup step needs your browser data. Do not run it."),
     Rule("keychain-or-ssh-key-access",
-         r"\bsecurity\s+(?:dump-keychain|find-generic-password|find-internet-password)\b|Library/Keychains|\.ssh/id_\w+\b(?!\.pub)|\.aws/credentials",
+         r"\bsecurity\s+(?:dump-keychain|find-generic-password|find-internet-password)\b|Library/Keychains|\.aws/credentials"
+         r"|\b(?:cat|cp|mv|scp|rsync|tar|zip|7z|base64|curl|wget|nc|ncat|openssl|xxd|less|more|head|tail|sftp)\b[^\n]*\.ssh/id_\w+\b(?!\.pub)",
          "danger",
          "It reads your keychain or private keys, which let someone act as you.",
          "No setup step needs your private keys. Do not run it."),
+    Rule("windows-lolbin",
+         r"\bmshta(?:\.exe)?\s+(?:https?:|vbscript:|javascript:)|\bcertutil(?:\.exe)?\b[^\n]*-urlcache|\bbitsadmin(?:\.exe)?\b[^\n]*/transfer"
+         r"|\bregsvr32(?:\.exe)?\b[^\n]*/i:https?:|\brundll32(?:\.exe)?\s+javascript:",
+         "danger",
+         "It uses a built in Windows tool to fetch and run code from the internet, a common way to slip malware past antivirus.",
+         "Do not run it. Ask for the plain installer from the publisher's own site."),
+    Rule("windows-download-then-run",
+         r"\bcurl(?:\.exe)?\b[^\n]{0,300}(?:\s-[oO]\b|>)[^\n]{0,300}(?:&&|&|;)\s*(?:start\s+)?[\"']?%\w+%\S*",
+         "danger",
+         "It downloads a file into a temporary folder and runs it at once, so you never see what it is.",
+         "Download it, scan it, read what it is, and only then run it."),
+    Rule("ps-reflection-load",
+         r"\[(?:System\.)?Reflection\.Assembly\]::Load\b(?=[^\n]*(?:iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadData|WebClient))",
+         "danger",
+         "It downloads a program and runs it from memory without saving it, so antivirus may not see it.",
+         "Do not run it."),
+    Rule("ps-download-and-run",
+         r"(?=[^\n]*(?:DownloadFile|-OutFile))[^\n]*(?:Start-Process|Invoke-Item|;\s*&\s)",
+         "danger",
+         "It downloads a file and starts it in one step, so you never see what it is.",
+         "Download it, read or scan it, and only then run it."),
+    Rule("windows-persistence",
+         r"\breg(?:\.exe)?\s+add\b[^\n]*\\CurrentVersion\\Run|\bschtasks(?:\.exe)?\s+/create\b",
+         "risky",
+         "It makes something start again by itself every time Windows starts or on a timer.",
+         "Read what the program does first, and use Task Scheduler's screen so you can see what you are adding."),
+    Rule("windows-delete-system",
+         r"\bformat\s+[a-zA-Z]:|\bdel\s+[^\n]*[A-Za-z]:\\\*"
+         r"|\b(?:rd|rmdir)\s+[^\n]*[A-Za-z]:\\(?:Users|Windows|Program Files(?: \(x86\))?|ProgramData)\\?[\"']?(?=\s|$)"
+         r"|\bRemove-Item\b(?=[^\n]*-Recurse)[^\n]*?[A-Za-z]:\\(?:(?:Windows(?:\\System32)?|Users|Program Files(?: \(x86\))?|ProgramData)\\?[\"']?(?=\s|$|;)|(?=[\"']?(?:\s|$)))",
+         "danger",
+         "It wipes a whole drive or a system folder, and Windows may not start afterwards.",
+         "Delete one named folder you can see, and check it in File Explorer first."),
+    Rule("mv-to-devnull",
+         r"\bmv\s+[^\n]*\s/dev/null\b",
+         "danger",
+         "It throws your files into the void, and they cannot be got back.",
+         "Move files to a folder you can see, or use the trash."),
+    Rule("kill-everything",
+         r"\bkill\s+(?:-\S+\s+)*-1\b|\bkillall5\b",
+         "danger",
+         "It kills every process you own, which logs you out and loses unsaved work.",
+         "Kill one named program by its process ID."),
+    Rule("find-delete-root",
+         r"\bfind\s+(?:/|~|\$HOME)\s[^\n]*(?:-delete\b|-exec\s+rm\b)",
+         "danger",
+         "It searches your whole system or home folder and deletes what it finds.",
+         "Run it from one project folder, and drop the delete part first to see what matches."),
+    Rule("history-wipe",
+         r"\bhistory\s+-c\b|\b(?:rm|shred)\b[^\n]*\.(?:bash|zsh)_history|HISTFILE=/dev/null",
+         "risky",
+         "It erases the record of what was run on this machine, which is what someone covering their tracks does.",
+         "Leave history alone. If you pasted a password, change the password."),
+    Rule("docker-host-root",
+         r"\bdocker\s+run\b(?=[^\n]*--privileged)[^\n]*\s-v\s*[\"']?/:|\bdocker\s+run\b(?=[^\n]*\s-v\s*[\"']?/:)[^\n]*--privileged",
+         "danger",
+         "It gives a container full control of your whole computer, so whatever runs inside can take it over.",
+         "Mount only the one folder you need and drop --privileged."),
+    Rule("docker-socket",
+         r"\bdocker\s+run\b[^\n]*-v\s*[\"']?/var/run/docker\.sock",
+         "risky",
+         "It gives the container control of Docker, which is the same as being administrator on your machine.",
+         "Only use it for an image you trust and have read about."),
+    Rule("exfiltrate-files",
+         r"\b(?:tar|zip|7z)\b[^\n]*(?:\s~(?:/\S*)?(?=\s|$)|\$HOME|\.ssh|\.aws|\.gnupg)[^\n]*\|\s*(?:curl|wget|nc|ncat|netcat)\b"
+         r"|\bcurl\b[^\n]*(?:\s-T\s+|--upload-file\s+|--data-binary\s+@?|\s-F\s+\S+=@)[\"']?(?:~|\$HOME|/home/|/Users/|/etc/passwd|/etc/shadow)",
+         "danger",
+         "It packs up your personal files and sends them to another computer.",
+         "No setup step needs your files uploaded. Do not run it."),
+    Rule("pipe-to-xargs-rm",
+         r"\|\s*(?:sudo\s+)?xargs\s+(?:-\S+\s+)*(?:sudo\s+)?rm\b",
+         "risky",
+         "It deletes whatever the previous command prints, so one wrong line removes the wrong files.",
+         "Run the first part alone and read the list before you delete."),
+    Rule("custom-package-index",
+         r"\b(?:pip3?|uv|npm|yarn|pnpm)\b[^\n]*(?:--(?:extra-)?index-url|--registry|\s-i)[ =]\s*\S+",
+         "risky",
+         "It installs packages from a server other than the usual one, and a fake package can run code on your machine.",
+         "Use the default index unless you know and trust that address."),
     Rule("reverse-shell-nc",
          r"\b(?:nc|ncat|netcat)\b[^\n]*\s-[a-zA-Z]*[ec]\s|\bsocat\b[^\n]*\b(?:exec|system):",
          "danger",
@@ -166,15 +268,20 @@ RULES: tuple[Rule, ...] = (
 
 
 def logical_lines(text: str) -> list[tuple[int, str]]:
-    """Return (first line number, text) after joining lines ended by a backslash or a pipe."""
+    """Return (first line number, text). Lines ended by a backslash or a pipe, or followed by a line that starts with a pipe, are joined."""
+    raw_lines = text.splitlines()
     out: list[tuple[int, str]] = []
     buf, start = "", 0
-    for n, raw in enumerate(text.splitlines(), 1):
+    for idx, raw in enumerate(raw_lines):
         line = raw.rstrip()
         if not buf:
-            start = n
+            start = idx + 1
+        nxt = raw_lines[idx + 1].lstrip() if idx + 1 < len(raw_lines) else ""
         if line.endswith("\\") or line.endswith("|"):
             buf += line[:-1] + (" | " if line.endswith("|") else " ")
+            continue
+        if nxt.startswith("|"):
+            buf += line + " "
             continue
         out.append((start, buf + line))
         buf = ""
@@ -183,7 +290,52 @@ def logical_lines(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def strip_comment(line: str) -> str:
+    """Cut text after an unquoted # that starts a word. Comments are not run, so they are not scanned."""
+    quote = ""
+    for i, ch in enumerate(line):
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in "\"'":
+            quote = ch
+        elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+            return line[:i].rstrip()
+    return line
+
+
 LINE_CAP = 2000  # regexes run on windows of this size, so a hostile long line cannot stall the check
+
+OFFICIAL = (  # (host, path prefix, publisher). The host must match exactly.
+    ("sh.rustup.rs", "/", "the Rust project"),
+    ("astral.sh", "/", "Astral (uv and ruff)"),
+    ("raw.githubusercontent.com", "/nvm-sh/", "nvm"),
+    ("raw.githubusercontent.com", "/Homebrew/install/", "Homebrew"),
+    ("ollama.com", "/install.sh", "Ollama"),
+    ("community.chocolatey.org", "/install.ps1", "Chocolatey"),
+    ("get.docker.com", "/", "Docker"),
+    ("deno.land", "/install.sh", "Deno"),
+    ("bun.sh", "/install", "Bun"),
+)
+_URL = re.compile(r"""https?://[^\s'"`)|;&<>]+""", re.IGNORECASE)
+
+
+def official_publisher(line: str) -> str:
+    """Name of the publisher when every URL on the line is an exact official installer address, else ''."""
+    urls = _URL.findall(line)
+    names = set()
+    for u in urls:
+        parts = urlsplit(u)
+        path = parts.path or "/"
+        if (parts.scheme != "https" or parts.username or parts.port not in (None, 443)
+                or ".." in path or "%" in path or "\\" in path):
+            return ""
+        host = (parts.hostname or "").lower()
+        hit = next((name for h, prefix, name in OFFICIAL if host == h and path.startswith(prefix)), "")
+        if not hit:
+            return ""
+        names.add(hit)
+    return names.pop() if len(names) == 1 else ""
 
 
 def long_line_finding(n: int, line: str) -> dict:
@@ -192,12 +344,34 @@ def long_line_finding(n: int, line: str) -> dict:
             "safer": "Ask for the command in readable pieces."}
 
 
+_DL_FILE = re.compile(r"\b(?:curl|wget)\b[^\n]{0,300}?(?:\s-[oO]\s*|--output\s+|>\s*)([\w./~-]+)", re.IGNORECASE)
+
+
+def _downloaded_then_run(lines: list[tuple[int, str]]) -> list[dict]:
+    """A file downloaded on one line and run on a later line."""
+    out = []
+    for i, (_, line) in enumerate(lines):
+        m = _DL_FILE.search(line[:LINE_CAP])
+        if not m:
+            continue
+        name = re.escape(m.group(1).lstrip("./"))
+        run = re.compile(rf"^(?:sudo\s+)?(?:(?:ba|z)?sh|python[\d.]*)\s+(?:\./)?{name}\b|^(?:sudo\s+)?\./{name}\b", re.IGNORECASE)
+        for n2, later in lines[i + 1:]:
+            if run.search(later.strip()):
+                out.append({"rule": "download-then-run", "severity": "risky", "line": n2, "text": later.strip(),
+                            "why": "It runs a file that an earlier line downloaded, so you do not get to read it first.",
+                            "safer": "Open the downloaded file and read it before you run it."})
+                break
+    return out
+
+
 def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
     """Run every rule over every logical line. Returns findings sorted by line."""
     compiled = [(r, re.compile(r.pattern, re.IGNORECASE)) for r in rules]
     findings: list[dict] = []
-    for n, line in logical_lines(text):
-        if not line.strip() or line.lstrip().startswith("#"):
+    lines = [(n, strip_comment(ln)) for n, ln in logical_lines(text)]
+    for n, line in lines:
+        if not line.strip():
             continue
         if len(line) > LINE_CAP:
             findings.append(long_line_finding(n, line))
@@ -205,8 +379,19 @@ def check_shell(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
         hits: list[Rule] = []
         for w in windows:
             hits += [r for r, rx in compiled if not r.needs_other and r not in hits and rx.search(w)]
-            hits += [r for r, rx in compiled if r.needs_other and r not in hits and hits and rx.search(w)]
+        publisher = official_publisher(line)
+        official = [r for r in hits if r.official_ok and publisher]
+        hits = [r for r in hits if r not in official]
+        if official:
+            findings.append({"rule": "official-installer", "severity": "risky", "line": n, "text": line.strip(),
+                             "why": f"This looks like the official installer from {publisher}, but it still runs code you have not read.",
+                             "safer": "Make sure the address is exactly right, or download the script and read it first."})
+        counted = [r for r in hits if not r.sudo_exempt]
+        for w in windows:
+            hits += [r for r, rx in compiled if r.needs_other and r not in hits and counted and rx.search(w)]
         for r in hits:
             findings.append({"rule": r.id, "severity": r.severity, "line": n, "text": line.strip(),
                              "why": r.why, "safer": r.safer})
+    if any(r.id == "download-then-run" for r in rules):
+        findings += _downloaded_then_run([(n, ln) for n, ln in lines if ln.strip()])
     return findings

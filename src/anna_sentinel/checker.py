@@ -6,8 +6,8 @@ import ast
 import re
 from typing import Any
 
-from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, long_line_finding as _long_line_finding
-from anna_sentinel.verifier_ast import audit_source
+from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, logical_lines, strip_comment, long_line_finding as _long_line_finding
+from anna_sentinel.py_check import python_findings
 
 MAX_CHARS = 50_000
 BLOCK_MAX = 4000
@@ -25,13 +25,17 @@ _PS_HINT = re.compile(
 )
 _PY_HINT = re.compile(r"^\s*(?:import \w|from [\w.]+ import |def \w+\(|class \w+|print\()", re.MULTILINE)
 _PY_NODES = (ast.Import, ast.ImportFrom, ast.Call, ast.Assign, ast.FunctionDef, ast.ClassDef, ast.For, ast.While, ast.With)
-_PY_DANGER = re.compile(r"OS execution|'(?:eval|exec|compile|__import__)\(\)'|subprocess|pickle|marshal|ctypes|sandbox|builtins")
+_PY_C = re.compile(r"""\bpython[\d.]*\s+-c\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')""", re.IGNORECASE)
 
 
 def clean(text: str) -> str:
-    """Strip markdown fences and leading prompts like '$ ' or 'PS> ' that people paste along."""
-    lines = [ln for ln in text.replace("\r\n", "\n").split("\n") if not ln.strip().startswith("```")]
-    return "\n".join(re.sub(r"^\s*(?:\$|PS [^>]*>|PS>|>)\s+", "", ln) for ln in lines).strip("\n")
+    """Strip markdown fence marks and leading prompts like '$ ' or 'PS> '. Keep everything else on the line."""
+    lines = []
+    for ln in text.replace("\r\n", "\n").split("\n"):
+        if re.fullmatch(r"\s*```[\w+-]*\s*", ln):
+            continue
+        lines.append(re.sub(r"^\s*(?:\$|PS [^>]*>|PS>|>)\s+", "", ln.replace("```", "")))
+    return "\n".join(lines).strip("\n")
 
 
 def detect_language(text: str) -> str:
@@ -49,30 +53,15 @@ def detect_language(text: str) -> str:
     return "python" if any(isinstance(n, _PY_NODES) for n in ast.walk(tree)) else "shell"
 
 
-def _python_findings(text: str) -> list[dict]:
-    lines = text.split("\n")
-    try:
-        res = audit_source(text)
-    except (RecursionError, MemoryError):
-        return [{"rule": "python-unreadable", "severity": "risky", "line": 1, "text": lines[0].strip(),
-                 "why": "This script is too tangled for me to read, so I cannot tell what it does.",
-                 "safer": "Ask where it came from, and do not run it until someone has read it."}]
+def _python_c_findings(text: str, rules: tuple[Rule, ...]) -> list[dict]:
+    """Check the code inside python -c '...' one-liners."""
     out = []
-    for v in res.violations:
-        m = re.search(r"[Ll]ine (\d+)", v)
-        n = int(m.group(1)) if m else 1
-        src = lines[n - 1].strip() if 0 < n <= len(lines) else ""
-        if v.startswith("SyntaxError"):
-            out.append({"rule": "python-unreadable", "severity": "risky", "line": n, "text": src,
-                        "why": "I could not read this as Python, so I cannot tell what it does.",
-                        "safer": "Paste the whole script, or ask where it came from."})
-            continue
-        danger = bool(_PY_DANGER.search(v))
-        tail = (". This can run commands or change your system." if danger
-                else ". This touches your files, network or system, so check it does what you expect.")
-        out.append({"rule": "python-ast", "severity": "danger" if danger else "risky", "line": n, "text": src,
-                    "why": v.split(": ", 1)[-1] + tail,
-                    "safer": "Read this line and make sure you know what it does before you run the script."})
+    for n, line in logical_lines(text):
+        for m in _PY_C.finditer(strip_comment(line)):
+            code = m.group(1) if m.group(1) is not None else m.group(2)
+            for f in python_findings(code.replace('\\"', '"'), rules):
+                if f["rule"] != "python-unreadable":
+                    out.append({**f, "line": n, "text": line.strip()})
     return out
 
 
@@ -120,18 +109,18 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES) -> dict[str
                 "error": "Paste the command or script to check.",
                 "_display": {"blocks": [{"type": "markdown", "text": "## NOTHING TO CHECK\n\nPaste the command or script you want checked."}]}}
     if language == "python":
-        findings = _python_findings(text)
+        findings = python_findings(text, rules)
         if any(f["rule"] == "python-unreadable" for f in findings):
             # Unparseable: a mixed paste of shell and Python. Shell rules still run on every line.
             findings = [f for f in findings if f["rule"] != "python-unreadable"] + check_shell(text, rules)
             first = next((ln for ln in text.split("\n") if ln.strip()), "")
             if not findings and _PY_HINT.match(first):  # reads as Python from line one, yet will not parse
-                findings = _python_findings(text)
+                findings = python_findings(text, rules)
         for n, line in enumerate(text.split("\n"), 1):
             if len(line) > LONG_LINE:
                 findings.append(_long_line_finding(n, line))
     else:
-        findings = check_shell(text, rules)
+        findings = check_shell(text, rules) + _python_c_findings(text, rules)
     if too_long:
         findings.append({"rule": "input-too-long", "severity": "risky", "line": 1, "text": text.split("\n", 1)[0],
                          "why": f"I only read the first {MAX_CHARS} characters, so the rest is unchecked.",
