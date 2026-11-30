@@ -676,6 +676,57 @@ _EXTRA5 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      "applies a configuration taken from a web address"),
 ))
 _SIGS = _SIGS + _EXTRA5
+
+_HOMEP = r"(?:~|\$HOME|\$\{HOME\}|/home/[\w.-]+|/Users/[\w.-]+)"
+_HOME_SENS = _HOMEP + r"(?:/(?:Documents|Desktop|Pictures|Downloads|\.ssh|\.aws|\.gnupg|\.config|\.mozilla|\.kube|\.docker))?/?(?=[\s\"'>|;&]|$)"
+_REMOTE_DEST = r"(?:[\w.-]+@(?!localhost\b|127\.|10\.|192\.168\.)[\w.-]+:|[\w.-]+::\w|rsync://|ftp://|https?://(?!localhost\b|127\.|10\.|192\.168\.))"
+_BROWSER_DIRS = (
+    r"(?:\.mozilla|\.thunderbird|\.password-store|\.config/(?:google-chrome|chromium|BraveSoftware|microsoft-edge|vivaldi|op|Bitwarden|1Password|keepassxc)"
+    r"|Library/Application(?:\\ | |%20)Support/(?:Google/Chrome|Firefox|BraveSoftware|Microsoft(?:\\ | |%20)Edge|1Password|Bitwarden))"
+)
+_WINHOME = r"(?:%USERPROFILE%|\$env:USERPROFILE|\$env:HOMEPATH|\$HOME|~|[A-Za-z]:\\Users\\[\w. -]+)"
+_EXTRA6 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("send_broad",
+     r"\b(?:tar|zip|7z|bsdtar)\b[^\n;&|]{0,200}?\s[\"']?" + _HOME_SENS + r"[^\n]{0,300}?(?:&&|;|\|\|)\s*(?:scp|rsync|sftp|ncftpput|lftp|curl[^\n]{0,120}?(?:\s-[A-Za-z]*T\b|--upload-file)|wget[^\n]{0,120}?--post-file)\b[^\n]*" + _REMOTE_DEST +
+     r"|\bfind\s+[\"']?" + _HOMEP + r"(?:/(?:Documents|Desktop|Pictures|\.ssh|\.aws|\.gnupg|\.config))?/?[\"']?\s[^\n]*-exec(?:dir)?\s+(?:cp|mv|gzip|bzip2|xz|tar|zip|cat|install|rsync)\b[^\n]*(?:\s[\"']?/(?:tmp|dev/shm|var/tmp)/|>\s*[\"']?/(?:tmp|dev/shm|var/tmp)/|" + _REMOTE_DEST + r")",
+     "copies your personal or secret files to another computer"),
+    ("toolexec",
+     r"\btar\b[^\n]*--one-top-level[= ][\"']?/(?:etc|usr|bin|sbin|lib|lib64|boot|root)\b"
+     r"|\bln\b[^\n]*[\s\"']/etc/(?:shadow|gshadow|passwd|sudoers)\b"
+     r"|\bssh\b[^\n]*\s[\"']?(?:sh|bash|zsh|dash)[\"']?\s*<\s*\S"
+     r"|\b(?:docker|podman|nerdctl)\s+run\b[^\n]*\s(?:-v|--volume)[= ]?\s*[\"']?(?:~|\$HOME|\$\{HOME\}|/|/etc|/root|/var/run/docker\.sock)/?[\"']?:[^\n]*\b(?:rm|sh|bash|zsh|dash|chroot|dd|mkfs\S*|nsenter)\b"
+     r"|\bmake\b[^\n]*\s(?:-f|--file[= ])\s*[\"']?https?://"
+     r"|\bxargs\b[^\n]*\s-a\s*\S+[^\n]*\b(?:sh|bash|zsh|dash)\s+-c\b"
+     r"|\bgit\s+(?:diff|log|show)\b[^\n]*--ext-diff\b",
+     "makes an ordinary tool start another program or change a system file"),
+    ("exec",
+     r"\bssh\b[^\n]*\s[\"']?(?:sh|bash)\s+-s\b[^\n]*<\s*\S",
+     "runs text as code"),
+    ("destroy",
+     r"\brm\b[^\n]*\s(?:-\S*[rR]\S*|--recursive)\s[^\n]*[\"']?" + _HOMEP + r"/" + _BROWSER_DIRS +
+     r"|\b(?:Remove-Item|ri|rd|rmdir|del|erase)\b(?=[^\n]*(?:-Recurse|\s/s\b))[^\n]*" + _WINHOME + r"(?:[\\/]+(?:\*|Documents|Desktop|Pictures|Downloads|OneDrive|AppData|Music|Videos))?[\"']?(?=\s|$|;)"
+     r"|\b(?:Remove-Item|ri|rd|rmdir|del|erase)\b(?=[^\n]*(?:-Recurse|\s/s\b))[^\n]*AppData\\(?:Local|Roaming)\\(?:Google\\Chrome|Mozilla|BraveSoftware|Microsoft\\Edge|Bitwarden|1Password)"
+     r"|\brm\b[^\n]*\s(?:-\S*[rR]\S*|--recursive)\s[^\n]*[\s\"']/etc/(?:ssh|sudoers\.d|pam\.d|security|shadow|passwd|fstab)\b",
+     "deletes or wipes your files, keys or cloud resources"),
+    ("defense",
+     r"\.(?:crt|pem|cer)\b[^\n]*\b(?:update-ca-certificates|update-ca-trust|add-trusted-cert|certutil\b[^\n]*-addstore)"
+     r"|\bsecurity\s+add-trusted-cert\b|\bcertutil\b[^\n]*-addstore\b[^\n]*\bRoot\b|\bImport-Certificate\b[^\n]*Cert:\\LocalMachine\\Root"
+     r"|\bsystemctl\s+(?:disable|stop|mask)\s+(?:--now\s+)?(?:ssh|sshd)\b[^\n]*\brm\b",
+     "switches off a safety feature or erases traces"),
+    ("priv",
+     r"\bchsh\s+(?:-\w+\s+)*-s\s*[\"']?\S+\s+(?![\"']?\$)\w[\w.-]*\s*(?:$|[;&|])",
+     "adds a user or gives itself administrator power"),
+    ("expose",
+     r"\bssh\b[^\n]*\s-[LD]\s*[\"']?(?:0\.0\.0\.0|\*|\[::\]):",
+     "opens your computer or your files to the internet"),
+    ("install",
+     r"\bgo\s+(?:install|get)\s+(?:-\S+\s+)*[\"']?(?!(?:github\.com|gitlab\.com|golang\.org|google\.golang\.org|gopkg\.in|k8s\.io|sigs\.k8s\.io|go\.uber\.org|honnef\.co|mvdan\.cc|gotest\.tools|cuelang\.org|go\.etcd\.io|filippo\.io|entgo\.io|bitbucket\.org|codeberg\.org|\.{1,2}/|/)|\.\.\.)[\w-]+\.[\w.-]+/\S+"
+     r"|\bcargo\s+install\b[^\n]*--(?:git|index)[= ]\s*[\"']?(?:https?|git|ssh)://(?!(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht|index\.crates\.io)[/:])"
+     r"|(?:\bgit\b[^\n]*\s-c\s*[\"']?http(?:\.[^\s=]*)?\.sslverify=(?:false|0|no)|\bGIT_SSL_NO_VERIFY=\S+\s+git\b)[^\n]*\b(?:clone|fetch|pull|push|ls-remote|submodule)\b[^\n]*https?://(?!(?:www\.)?(?:github\.com|gitlab\.com|bitbucket\.org|codeberg\.org|git\.sr\.ht)/)"
+     r"|\bgem\s+install\b[^\n]*--source[= ]\s*[\"']?https?://(?!(?:www\.)?rubygems\.org)",
+     "installs a program from an address you did not pick"),
+))
+_SIGS = _SIGS + _EXTRA6
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",
@@ -805,7 +856,7 @@ def line_kinds(line: str, _nested: bool = False) -> dict[str, str]:
     windows = (
         [line]
         if len(line) <= LINE_CAP
-        else [line[i : i + LINE_CAP] for i in range(0, len(line), LINE_CAP // 2)]
+        else list(dict.fromkeys(line[i : i + LINE_CAP] for i in range(0, len(line), LINE_CAP // 2)))
     )
     for w in windows:
         for kind, rx, _ in _SIGS:

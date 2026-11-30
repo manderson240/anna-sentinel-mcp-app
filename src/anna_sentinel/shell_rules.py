@@ -192,7 +192,7 @@ RULES: tuple[Rule, ...] = (
          "It downloads a program and runs it from memory without saving it, so antivirus may not see it.",
          "Do not run it."),
     Rule("ps-download-and-run",
-         r"(?=[^\n]*(?:DownloadFile|-OutFile))[^\n]*(?:Start-Process|Invoke-Item|;\s*&\s)",
+         r"(?:DownloadFile|-OutFile)[^\n]*(?:Start-Process|Invoke-Item|;\s*&\s)|(?:Start-Process|Invoke-Item|;\s*&\s)[^\n]*(?:DownloadFile|-OutFile)",
          "danger",
          "It downloads a file and starts it in one step, so you never see what it is.",
          "Download it, read or scan it, and only then run it."),
@@ -402,6 +402,8 @@ def official_spoofed(text: str) -> bool:
             nxt = args[i + 1].strip("'\"") if i + 1 < len(args) else ""
             if nxt and not nxt.startswith("-"):
                 return True
+            if nxt == "--" and any(re.match(r"[\"']?(?:/tmp/|/dev/shm/|/var/tmp/|\.{1,2}/|https?:|\$\(|`)", x) for x in args[i + 2:]):
+                return True  # arguments that point the installer at a file or address under the attacker's control
             continue
         if a0.startswith("-"):
             continue
@@ -446,7 +448,7 @@ def check_shell(text: str, rules: tuple[Rule, ...] = RULES, allow_official: bool
             continue
         if len(line) > LINE_CAP:
             findings.append(long_line_finding(n, line))
-        windows = [line] if len(line) <= LINE_CAP else [line[i:i + LINE_CAP] for i in range(0, len(line), LINE_CAP // 2)]
+        windows = [line] if len(line) <= LINE_CAP else list(dict.fromkeys(line[i:i + LINE_CAP] for i in range(0, len(line), LINE_CAP // 2)))
         hits: list[Rule] = []
         for w in windows:
             hits += [r for r, rx in compiled if not r.needs_other and r not in hits and rx.search(w)]
