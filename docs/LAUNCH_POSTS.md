@@ -38,7 +38,7 @@ And for a normal command. I pasted: ls -la
 
     _This is an automatic check of what the text can do. It can miss things, so LOOKS OK is not a promise that something is safe._
 
-It normalizes the text and scores what it can do, on top of 44 rules and a check of Python imports and calls, so it can miss things. LOOKS OK means nothing fired. It does not mean safe, and it says so every time. It runs nothing. Where Anna offers it, it can ask your own Anna model for a second opinion, which sends the pasted text to that model and bills your Anna plan. I tested it on a fresh set of 44 dangerous inputs and 7 came back LOOKS OK, so it does miss things.
+It normalizes the text and scores what it can do, on top of 44 rules and a check of Python imports and calls, so it can miss things. LOOKS OK means nothing fired. It does not mean safe, and it says so every time. It runs nothing. Where Anna offers it, it can ask your own Anna model for a second opinion, which sends the pasted text to that model and bills your Anna plan. I tested it on a fresh set of 83 dangerous inputs I wrote after freezing the rules. 2 came back LOOKS OK and 6 only RISKY, and it flagged 2 of 48 harmless inputs, so it does miss things and it does cry wolf.
 
 Source and tests are here: https://github.com/manderson240/anna-sentinel-mcp-app
 
