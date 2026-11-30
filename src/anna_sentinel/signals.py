@@ -13,7 +13,7 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from anna_sentinel.flow import Flow, stateless_kinds
-from anna_sentinel.shell_rules import LINE_CAP, logical_lines, official_publisher, strip_comment
+from anna_sentinel.shell_rules import LINE_CAP, logical_lines, official_publisher, official_spoofed, strip_comment
 
 
 CAPABILITIES = (
@@ -209,6 +209,7 @@ _OBF_MARKERS = (
     ),
     ("variable-built command (cmd)", re.compile(r"%\w+%%\w+%")),
     ("indirect variable", re.compile(r"\$\{!\w+\}")),
+    ("globbed command name", re.compile(r"(?:^|[\s;&|(`])/(?:usr/(?:local/)?)?s?bin/\w*[?*][\w?*]*(?=\s|$)")),
     ("zsh parameter flags", re.compile(r"\$\{\([a-zA-Z@:]{1,6}\)[^}]*\}")),
     ("command name built by echo", re.compile(r"(?:^|[;&|]\s*)(?:\$\(|`)\s*(?:echo|printf)\b[^)`]*[)`]\w*(?:\s|$)")),
     ("powershell names joined from variables", re.compile(r"(?:&|\.|\biex\b|Invoke-Expression)\s*\(?\s*[\"']?\$\w+\s*(?:\+\s*)?[\"']?\$\w+", re.IGNORECASE)),
@@ -311,7 +312,7 @@ _INTERP = (
     r"invoke-expression|cmd|osascript|cscript|wscript|rscript|julia|tclsh|expect)"
 )
 _PIPE_INTERP = re.compile(
-    rf"\|&?\s*(?:(?:(?:sudo|env|nohup|exec|time|command|builtin|setsid|nice|stdbuf|doas)\s+(?:-[ugCphRTt]\s+\S+\s+|-\S+\s+|\w+=\S+\s+)*)+|xargs\s+(?:-\S+\s+)*)?(?:(?:/[\w.-]+)+/)?({_INTERP})(?:\.exe)?(?![\w-])(\s+[^\n|;&]{{0,200}})?",
+    rf"\|&?\s*(?:(?:(?:sudo|env|nohup|exec|time|command|builtin|setsid|nice|stdbuf|doas)\s+(?:-[ugCphRTt]\s+\S+\s+|-\S+\s+|\w+=\S+\s+)*)+|xargs\s+(?:-\S+\s+)*)?(?:(?:\w+=\S+\s+)+)?(?:(?:\.{{1,2}}|~[\w-]*)?(?:/[\w.-]+)*/)?({_INTERP})(?:\.exe)?(?![\w-])(\s+[^\n|;&]{{0,200}})?",
     re.IGNORECASE,
 )
 _CODE_FLAG = re.compile(r"^\s*(?:-\w+\s+)*-(?:c|e|r|E|command)\b\s*(.*)", re.IGNORECASE | re.DOTALL)
@@ -550,6 +551,36 @@ _EXTRA2 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
      "decodes hidden text"),
 ))
 _SIGS = _SIGS + _EXTRA2
+
+_HOMEDIR = r"(?:~|\$HOME|\$\{HOME\}|/home/[\w.-]+|/Users/[\w.-]+)(?:/(?:Documents|Desktop|Pictures|Downloads|Library|Music|Movies|\.ssh|\.aws|\.gnupg|\.config|\.mozilla)\*?)?/?\*?(?=[\s\"'])"
+_RC = r"(?:~|\$HOME|\$\{HOME\})/\.(?:bashrc|zshrc|profile|bash_profile|zprofile|bash_login)"
+_EXTRA3 = tuple((k, re.compile(p, re.IGNORECASE), d) for k, p, d in (
+    ("send_broad",
+     rf"\b(?:scp|rsync|sftp)\b[^\n]*?\s{_HOMEDIR}\s+(?:\S+\s+)*\S+@[\w.-]+:"
+     rf"|\brclone\s+(?:copy|sync|move|copyto|moveto)\b[^\n]*?\s{_HOMEDIR}\s+[\w-]+:",
+     "copies your personal folders to another computer"),
+    ("priv",
+     r">>?\s*/etc/(?:passwd|shadow)\b|\bpasswd\s+(?:-\w+\s+)*-d\b"
+     r"|\bchmod\s+(?:-\S+\s+)*(?:[ugoa]*\+s|0?[4-7][0-7]{3})\b|\bos\.chmod\b[^\n]*0o?[4-7][0-7]{3}"
+     r"|ExecStart\s*=\s*[\"']?/(?:tmp|var/tmp|dev/shm)/|ExecStart\s*=\s*[\"']?\S*/\.\w"
+     r"|<string>\s*/(?:tmp|var/tmp|dev/shm)/[^<]*</string>|<string>[^<]*/\.\w[^<]*</string>"
+     rf"|(?:nohup|/tmp/|/var/tmp/|/dev/shm/|\bcurl\b|\bwget\b|\bbase64\b)[^\n]*>>\s*[\"']?{_RC}",
+     "adds a user or gives itself administrator power"),
+    ("destroy",
+     r"\bsecurity\s+delete-keychain\b|/proc/sysrq-trigger"
+     r"|\b(?:truncate|shred)\b[^\n]*\s(?:~|\$HOME|\$\{HOME\}|/home|/Users)\S*\*"
+     r"|\bunlink\s+glob\b[^\n]*(?:HOME|~)"
+     r"|\b(?:shutil\.rmtree|os\.(?:remove|unlink))\b[^\n]{0,200}(?:glob|listdir|walk|iterdir|\*)[^\n]{0,200}(?:expanduser|\$HOME|environ|getenv|Path\.home|~)"
+     r"|\bfind\s+(?:~|\$HOME|\$\{HOME\}|/home|/Users)\S*[^\n]*-exec\s+(?:openssl\s+enc|gpg|shred)\b",
+     "deletes or wipes your files"),
+    ("decode",
+     r"(?:<<<|\$\()[^\n]*\bbase64\s+(?:-\w*[dD]\w*|--decode)\b",
+     "decodes hidden text"),
+    ("exec",
+     r"\b(?:ba|z|da|k)?sh\s+<<<\s*[\"']?\$\(|^\s*[\"']?\$\([^)]*\bbase64\b",
+     "runs text as code"),
+))
+_SIGS = _SIGS + _EXTRA3
 _FETCH_KINDS = {"fetch_plain", "fetch"}
 _KIND_CAP = {
     "fetch_plain": "fetch",
@@ -661,6 +692,12 @@ def _eval_is_idiom(line: str) -> bool:
     )
 
 
+_LOCAL_HOST = re.compile(
+    r"localhost|127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|[\w-]+\.local|\[?::1\]?",
+    re.IGNORECASE,
+)
+
+
 def line_kinds(line: str) -> dict[str, str]:
     """Return {kind: first matched text} for one logical line of normalized text."""
     found: dict[str, str] = {}
@@ -705,6 +742,11 @@ def line_kinds(line: str) -> dict[str, str]:
                 found.pop("secret", None)
             if not _SECRET_WEAK.search(stripped):
                 found.pop("secret_weak", None)
+    if found.keys() & {"send", "send_weak"} and not found.keys() & {"secret", "secret_weak", "send_broad", "send_post"}:
+        urls = re.findall(r"https?://([^/\s:'\"]+)", line)
+        if urls and all(_LOCAL_HOST.fullmatch(h) for h in urls):
+            for x in ("send", "send_weak", "fetch", "fetch_plain"):
+                found.pop(x, None)  # an upload to this computer or its own network
     if _SHELLCODE.search(line):
         found["inject"] = "raw machine code"
     if "fetch_plain" in found and re.search(r"[^\x00-\x7f]|xn--", line):
@@ -766,6 +808,36 @@ def _finding(n: int, text: str, level: str, used: list[str], notes: list[str]) -
             "why": why, "safer": _SAFER[level], "capabilities": caps}
 
 
+_FETCHER = r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Start-BitsTransfer|aria2c)\b"
+_EXTRACT = (
+    r"(?:\|\s*(?:sudo\s+)?(?:tar|bsdtar)\s+\S*x"
+    r"|(?:&&|;|\n)\s*(?:sudo\s+)?(?:tar\s+-?\S*x|bsdtar\s+\S*x|unzip\b|7z[a]?\s+x|Expand-Archive\b|gunzip\b|unxz\b))"
+)
+_RUN_AFTER = (
+    r"(?:&&|;|\n)\s*(?:cd\s+\S+\s*(?:&&|;|\n)\s*)?(?:sudo\s+)?"
+    r"(?:\.{1,2}/\S+|\.\\\S+|(?:ba|z|da|k)?sh\s+\S+|python[\d.]*\s+\S*(?:/|setup\.py)\S*|make(?:\s+install)?\b|\./configure"
+    r"|(?:perl|node)\s+\S+/\S+|\S*/(?:install|setup|run|start)\S*|msiexec\b)"
+)
+_ARCHIVE_CHAIN = re.compile(rf"{_FETCHER}[^\n]{{0,300}}?{_EXTRACT}[\s\S]{{0,300}}?{_RUN_AFTER}", re.IGNORECASE)
+_WIPE_LOOP = re.compile(
+    r"\bfor\s+\w+\s+in\s+(?:~|\$HOME|\$\{HOME\}|/home|/Users)(?:/\w+)?/?\*(?=[\s;])[^\n]*(?:\n|;|\s)[\s\S]{0,200}?"
+    r"(?::\s*>|(?<![>\d])>\s*[\"']?\$\{?\w+|\brm\b|\btruncate\b|\bshred\b|\bgpg\b[^\n]*\s-c\b|\bopenssl\s+enc\b)",
+    re.IGNORECASE,
+)
+
+
+def _whole_findings(text: str) -> list[dict]:
+    """Chains that span statements: download, unpack, then run; or a loop that wipes every file in the home folder."""
+    out: list[dict] = []
+    lines = text.split("\n")
+    for rx, used in ((_ARCHIVE_CHAIN, ["fetch_plain", "launch"]), (_WIPE_LOOP, ["destroy"])):
+        m = rx.search(text)
+        if m:
+            n = text.count("\n", 0, m.start()) + 1
+            out.append(_finding(n, lines[n - 1], "danger", used, []))
+    return out
+
+
 def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dict], Norm]:
     """Layer 1 on shell, PowerShell and cmd text. Returns findings and the whole-text normalization record."""
     whole = normalize(text)
@@ -773,6 +845,7 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
     findings: list[dict] = []
     seen: dict[str, tuple[int, str]] = {}
     flow = Flow()
+    spoofed = official_spoofed(whole.text)
     for n, raw in logical_lines(t):
         nl = normalize(raw)
         code = strip_comment(nl.text)
@@ -782,10 +855,10 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
         if nl.obfuscated:
             kinds["obf"] = "; ".join(nl.notes) or "obfuscation"
         kinds = {x: v for x, v in kinds.items() if _KIND_CAP[x] not in disabled}
-        if not nl.tampered and not nl.obfuscated and not whole.tampered and kinds.keys() & (_FETCH_KINDS | {"exec", "launch", "decode"}) and official_publisher(code):
+        if not nl.tampered and not nl.obfuscated and not whole.tampered and not spoofed and kinds.keys() & (_FETCH_KINDS | {"exec", "launch", "decode"}) and official_publisher(code):
             for x in _FETCH_KINDS | {"exec", "launch", "decode", "send", "send_weak"}:
                 kinds.pop(x, None)
-        official = (not nl.tampered and not nl.obfuscated and not whole.tampered) and bool(official_publisher(code))
+        official = (not nl.tampered and not nl.obfuscated and not whole.tampered and not spoofed) and bool(official_publisher(code))
         for x, why in flow.feed(code, official).items():
             if _KIND_CAP[x] not in disabled:
                 kinds.setdefault(x, why)
@@ -794,6 +867,8 @@ def analyze(text: str, disabled: frozenset[str] = frozenset()) -> tuple[list[dic
         level, used = judge(kinds, bool(_SUDO.search(code)))
         if level:
             findings.append(_finding(n, raw, level, used, nl.notes))
+    if not any(f['severity'] == 'danger' for f in findings) and not (not spoofed and official_publisher(whole.text)):
+        findings.extend(f for f in _whole_findings(whole.text) if not set(f['capabilities']) & disabled)
     # one line reads a secret and another line sends: judged together
     if not findings or all(f["severity"] != "danger" for f in findings):
         sends = [x for x in ("send", "send_weak", "send_broad", "send_post") if x in seen]

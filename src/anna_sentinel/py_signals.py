@@ -113,6 +113,10 @@ def python_signals(tree: ast.AST, lines: list[str], disabled: frozenset[str] = f
                             add(k, node)
                     if nl.obfuscated:
                         add("obf", node)
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            mods = [x.name for x in node.names] if isinstance(node, ast.Import) else [node.module or ""]
+            if any(m.split(".")[0] in ("keyring", "browser_cookie3", "pycookiecheat", "secretstorage") for m in mods):
+                add("secret", node)
         if isinstance(node, ast.Attribute) and _SHELLCODE.search(node.attr):
             add("inject", node)
         if isinstance(node, ast.Attribute) and node.attr in ("kernel32", "advapi32", "ntdll", "user32", "windll"):
@@ -179,6 +183,8 @@ def python_signals(tree: ast.AST, lines: list[str], disabled: frozenset[str] = f
             m = node.args[1].value
             if m & 0o7000 or m & 0o002:
                 add("persist", node)
+            if m & 0o4000:
+                add("priv", node)
         if last in ("SetValueEx", "SetValue", "CreateKey", "CreateKeyEx") and name.startswith("winreg"):
             add("persist", node)
         if last in _REMOVERS and (name.startswith(("shutil.", "os.", "pathlib.")) or last in ("unlink", "rmdir") or name.startswith("shutil")):

