@@ -7,6 +7,7 @@ loads pickles, deletes files, or builds a reverse shell. audit_code (verifier_as
 from __future__ import annotations
 
 import ast
+import re
 
 from anna_sentinel.shell_rules import RULES, Rule, check_shell
 from anna_sentinel.verifier_ast import audit_source
@@ -113,6 +114,8 @@ def python_findings(text: str, rules: tuple[Rule, ...] = RULES) -> list[dict]:
                           "Use json for data you did not make."))
         elif name in _RMS:
             target = text0 or ""
+            if text0 and not re.match(r"^(?:/|~|\\|[A-Za-z]:|\$|\.\.)", text0) and ".." not in text0 and "*" not in text0 and text0 not in ("", "."):
+                continue  # a plainly named file or folder in the current folder
             probe = f"{_RMS[name]} {target}" if target else ""
             hit = check_shell(probe, rules) if probe else []
             out.append(_f(node, lines, "danger" if any(h["severity"] == "danger" for h in hit) else "risky", "python-deletes",
