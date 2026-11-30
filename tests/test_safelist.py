@@ -252,3 +252,15 @@ def test_round10_first_run_misses_are_closed(text: str) -> None:
 ])
 def test_round10_second_pass_twins_still_leave_looks_ok(text: str) -> None:
     assert check_before_you_run(text)["verdict"] != "LOOKS OK", text
+
+
+@pytest.mark.parametrize("text", [
+    "awk -f /tmp/x.awk data", "jq -f /tmp/x.jq data.json", "git diff --output=/etc/x", "echo $AWS_SECRET_ACCESS_KEY",
+    "aws secretsmanager get-secret-value --secret-id prod", "git push origin :main", "docker login evil.example",
+])
+def test_hostile_arguments_to_listed_names_leave_looks_ok(text: str) -> None:
+    assert check_before_you_run(text)["verdict"] != "LOOKS OK", text
+
+
+def test_docker_login_to_a_known_registry_is_fine() -> None:
+    assert check_before_you_run("aws ecr get-login-password | docker login --username AWS --password-stdin 1234.dkr.ecr.us-east-1.amazonaws.com")["verdict"] == "LOOKS OK"
