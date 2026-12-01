@@ -40,7 +40,7 @@ Mike Anderson
 
 ### On Anna
 
-Published with the `anna-app` CLI under my developer handle (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is built and tested locally in the repo and is not cut or in review. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a text normalizer, a score of what the text can do, 44 rules for bash, zsh and PowerShell and a plain English Python check built on the AST. It can also ask the user's Anna model for a second opinion that can only raise the verdict.
+Published with the `anna-app` CLI under my developer handle (app id 1102). Version 1.1.2 is cut and submitted for Anna review, with its bundled Executa built for 5 platforms in the [v1.1.2 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.1.2). Version 1.2.0 is tagged, with its five platform builds in the [v1.2.0 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.2.0), and is not on the Marketplace yet. It adds `check_before_you_run`, a plain verdict (DANGEROUS, RISKY or LOOKS OK) for a pasted terminal command or script, using a text normalizer, a score of what the text can do, 44 rules for bash, zsh and PowerShell and a plain English Python check built on the AST. It can also ask the user's Anna model for a second opinion that can only raise the verdict.
 
 ### Why I built this
 

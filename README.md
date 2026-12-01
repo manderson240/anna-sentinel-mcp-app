@@ -4,7 +4,7 @@ Anna Sentinel answers one question for people who are not developers: someone to
 
 ## How to use it
 
-The app is called Anna Sentinel. Its slug is `anna-sentinel` and its Anna app id is 1102. Version 1.1.2 is the version in review on the Anna Marketplace. The paste checker, `check_before_you_run`, arrives in version 1.2.0 and is not live yet.
+The app is called Anna Sentinel. Its slug is `anna-sentinel` and its Anna app id is 1102. Version 1.1.2 is the version in review on the Anna Marketplace. The paste checker, `check_before_you_run`, is in version 1.2.0. Its five platform builds are in the [v1.2.0 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.2.0), and it is not on the Marketplace yet.
 
 Once 1.2.0 is installed, you use it like this:
 
@@ -24,7 +24,7 @@ Once 1.2.0 is installed, you use it like this:
 
 ## Program dates
 
-The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.1.2 is what is submitted for Anna Marketplace review under my developer handle, and it goes live after a reviewer approves it. Version 1.2.0, the plain verdict tool described here, is built and tested locally. It is not cut, not published and not in review yet. The app has no users yet.
+The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.1.2 is what is submitted for Anna Marketplace review under my developer handle, and it goes live after a reviewer approves it. Version 1.2.0, the plain verdict tool described here, is tagged and its builds are in the GitHub release. It is not on the Marketplace yet. The app has no users yet.
 
 ## Quickstart
 
@@ -291,16 +291,16 @@ This prints `800 passed`. `tests/test_verifier_ast.py` covers a safe snippet, a 
 - The module blocklist is a list, not a proof. A module I did not list can still pass.
 - A bare reference to a dangerous builtin such as `f = eval` is flagged, so a variable named `input` or `vars` is also flagged.
 - `use_model=true` needs Ollama, I have not put a measured result for it here, and the Anna Executa no longer offers it.
-- The app is not published on the Anna Marketplace and has no users. 1.2.0 is not cut yet. The binary URLs in `executas/anna-sentinel/executa.json` point at the `v1.2.0` release, which does not exist until I push that tag.
+- The app is not published on the Anna Marketplace and has no users. 1.2.0 is tagged and released on GitHub, and the binary URLs in `executas/anna-sentinel/executa.json` point at that release. It is not on the Marketplace yet.
 
 ## Future roadmap
 
-Cut 1.2.0 so ordinary people can run it, then measure Qualified App MAU against the 200 user tier.
+Put 1.2.0 through Marketplace review so ordinary people can run it, then measure Qualified App MAU against the 200 user tier.
 
 ## Hackathon deliverables
 
 - [Architecture diagram](https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/architecture_diagram.png)
-- [Demo video](https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/anna_sentinel_demo.mp4), 118 s, 2560x1440. Raw URL: https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/anna_sentinel_demo.mp4
+- [Demo video](https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/anna_sentinel_demo.mp4), 193 s, 2560x1440. Raw URL: https://raw.githubusercontent.com/manderson240/anna-sentinel-mcp-app/main/docs/anna_sentinel_demo.mp4
 - [BUIDL text](BUIDL_SUBMISSION.md)
 
 ## License
