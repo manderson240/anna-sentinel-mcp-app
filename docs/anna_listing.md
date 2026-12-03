@@ -31,4 +31,4 @@ It scores what the text can do, so it can miss things. LOOKS OK means nothing fi
 
 ## Version
 
-Version 1.2.0 (built locally, not yet cut). Changelog text: New plain verdict tool for pasted terminal commands and scripts, with the flagged line, why and a safer way. The Ollama option is no longer offered. Receipts now say when the public default key signed them. Version 1.1.2 is the one in review.
+Version 1.2.0 (cut, in review). Changelog text: New plain verdict tool for pasted terminal commands and scripts, with the flagged line, why and a safer way. The Ollama option is no longer offered. Receipts now say when the public default key signed them.
