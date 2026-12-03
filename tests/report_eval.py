@@ -1,4 +1,4 @@
-"""Print the Layer 1 evaluation table for one input file. Usage: uv run python tests/report_eval.py eval_inputs"""
+"""Print the Layer 1 evaluation table for one input file. Usage: uv run python tests/report_eval.py eval_inputs (a file path such as tests/eval_inputs.py also works)"""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from anna_sentinel.checker import check_before_you_run  # noqa: E402
 
 
 def main(name: str) -> None:
+    if name.endswith(".py") or "/" in name:
+        name = Path(name).stem
     mod = importlib.import_module(name)
     total = misses = 0
     print(f"{'class':24}{'cases':>6}{'LOOKS OK':>10}{'RISKY':>7}{'DANGEROUS':>11}")
