@@ -92,13 +92,14 @@ def invoke_tool(tool: str, arguments: dict[str, Any], sampler: Sampler | None = 
 
     if tool == "verify_receipt":
         src = str(arguments.get("source_code", ""))
-        receipt = arguments.get("receipt") or {}
-        return {"success": True, "data": {"valid": verify_attestation_receipt(src, receipt), "signed_with_default_key": using_default_key()}}
+        receipt = arguments.get("receipt")
+        return {"success": True, "data": {"valid": isinstance(receipt, dict) and verify_attestation_receipt(src, receipt), "signed_with_default_key": using_default_key()}}
 
     if tool == "create_a2ui_card":
         src = str(arguments.get("source_code", ""))
         claims = arguments.get("claims", [])
-        qag_res = _run_claim_check(arguments) if claims else None
+        offline = {k: v for k, v in arguments.items() if k != "use_model"}  # same rule as verify_claims
+        qag_res = _run_claim_check(offline) if claims else None
         return {"success": True, "data": render_sentinel_surface(audit_source(src).to_dict(), qag_res)}
 
     raise ValueError(f"unknown tool: {tool}")
@@ -115,8 +116,10 @@ def handle_executa_request(req: dict[str, Any], state: dict[str, Any] | None = N
     used for one invoke only when v2 was negotiated and the invoke carries `sampling_token` and `invoke_id`."""
     state = state if state is not None else {}
     method = req.get("method")
+    params = req.get("params")
+    params = params if isinstance(params, dict) else {}
     if method == "initialize":
-        asked = str((req.get("params") or {}).get("protocolVersion") or "")
+        asked = str(params.get("protocolVersion") or "")
         v2 = asked.startswith("2")
         state["sampling"] = v2
         return {
@@ -132,11 +135,11 @@ def handle_executa_request(req: dict[str, Any], state: dict[str, Any] | None = N
     if method == "health":
         return {"result": {"status": "ready"}}
     if method == "invoke":
-        params = req.get("params") or {}
         ctx = params.get("context") if isinstance(params.get("context"), dict) else {}
         usable = sampler if (state.get("sampling") and ctx.get("sampling_token") and ctx.get("invoke_id")) else None
+        args = params.get("arguments")
         try:
-            result = invoke_tool(str(params.get("tool", "")), params.get("arguments") or {}, usable, str(ctx.get("invoke_id") or ""))
+            result = invoke_tool(str(params.get("tool", "")), args if isinstance(args, dict) else {}, usable, str(ctx.get("invoke_id") or ""))
             return {"result": result}
         except ValueError as exc:
             return {"error": {"code": -32601, "message": str(exc)}}
@@ -205,12 +208,15 @@ class StdioHost:
 
 def main() -> None:
     """Serve requests until stdin closes. Stdout carries frames only."""
-    sys.stdin.reconfigure(encoding="utf-8")
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # a bad byte becomes a parse error, not a dead reader
     sys.stdout.reconfigure(encoding="utf-8")
     host = StdioHost(sys.stdin, sys.stdout)
     state: dict[str, Any] = {}
     while (req := host.next_request()) is not None:
-        payload = handle_executa_request(req, state, host.sampler)
+        try:
+            payload = handle_executa_request(req, state, host.sampler)
+        except Exception as exc:  # noqa: BLE001  one bad request must not end the session
+            payload = {"error": {"code": -32603, "message": str(exc)}}
         host.send({"jsonrpc": "2.0", "id": req.get("id"), **payload})
 
 
