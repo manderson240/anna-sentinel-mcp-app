@@ -390,6 +390,15 @@ _HOME_INSTALL_DIR = re.compile(
 _SH_C_WRAPPER = re.compile(r"\s*(?:ba)?sh\s+-c\s+(?:'([^']*)'|\"([^\"$`]*)\")\s*")
 
 
+def _spoof_extra(text: str) -> bool:
+    """_SPOOF_EXTRA backtracks across a whole line, so a long line is searched in overlapping windows of LINE_CAP."""
+    for line in text.split("\n"):
+        starts = range(0, max(len(line) - LINE_CAP // 2, 1), LINE_CAP // 2)
+        if any(_SPOOF_EXTRA.search(line[i:i + LINE_CAP]) for i in starts):
+            return True
+    return False
+
+
 def official_spoofed(text: str) -> bool:
     """True when the whole paste is not the plain official command: a path-qualified or redefined tool, an alias or
     function, a changed PATH, certificate checks switched off, a custom host, or an extra script handed to the shell.
@@ -404,7 +413,7 @@ def official_spoofed(text: str) -> bool:
         d = m.group(1)
         if d.lower() not in _STD_DIRS and not re.fullmatch(r"[A-Za-z]:\\Windows\\System32\\(?:WindowsPowerShell\\v1\.0\\)?", d, re.IGNORECASE):
             return True
-    if _REDEFINE.search(text) or _INSECURE.search(text) or _HOST_ENV.search(text) or _SPOOF_EXTRA.search(text):
+    if _REDEFINE.search(text) or _INSECURE.search(text) or _HOST_ENV.search(text) or _spoof_extra(text):
         return True
     fetched = set(re.findall(r"(?:\s-[oO]\s*|--output(?:-document)?[= ]\s*|>\s*)([\w./~-]+)", text))
     fetched_names = {f.split("/")[-1] for f in fetched}

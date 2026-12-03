@@ -107,6 +107,17 @@ def _shown(line: str) -> str:
     return line if len(line) <= LINE_SHOWN else line[:LINE_SHOWN] + " ... (cut)"
 
 
+def _md_safe(text: str) -> str:
+    """Reasons quote the paste inside `code`. A backtick in the paste can close that span early, so everything outside
+    a code span has its Markdown characters escaped and can never render as a link, an image or bold text."""
+    parts = str(text).split("`")
+    for i in range(0, len(parts), 2):
+        parts[i] = re.sub(r"([\\\[\]()*_!<>#|~])", r"\\\1", parts[i])
+    if len(parts) % 2 == 0:  # an unclosed span: drop the stray backtick
+        parts[-2] += parts.pop()
+    return "`".join(parts)
+
+
 def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
     head = {"DANGEROUS": "## DANGEROUS. Do not run this.",
             "RISKY": "## RISKY. Read it closely before you run it.",
@@ -122,9 +133,9 @@ def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
         level = "danger" if any(f["severity"] == "danger" for f in fs) else ("risky" if any(f["severity"] == "risky" for f in fs) else "note")
         txt = f"**Line {n}** ({level})\n\n```\n{_shown(fs[0]['text'])}\n```"
         for f in fs:
-            txt += f"\n\n**Why:** {f['why']}"
+            txt += f"\n\n**Why:** {_md_safe(f['why'])}"
             if f["safer"]:
-                txt += f"\n**Safer:** {f['safer']}"
+                txt += f"\n**Safer:** {_md_safe(f['safer'])}"
         blocks.append(txt)
     if len(groups) > MAX_FINDING_BLOCKS:
         blocks.append(f"{len(groups) - MAX_FINDING_BLOCKS} more flagged line(s) are in the structured result.")
@@ -173,9 +184,33 @@ def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id:
     return {"used": True, "raised": True, "status": "raised", "to": ai, "reason": finding["why"], "note": note}, finding
 
 
+_WRITE_SCRIPT = re.compile(r"\b(?:echo|printf)\s+(?:-[a-zA-Z]+\s+)*(['\"])(.*?)\1\s*>>?\s*['\"]?([\w./~-]+)")
+
+
+def _written_script_findings(text: str, nested: int) -> list[dict]:
+    """`printf '...' > tidy.sh && sh tidy.sh` runs text the shell rules only saw as a quoted string. When a file written
+    by echo or printf is run later in the paste, check what was written as its own script."""
+    out = []
+    for m in _WRITE_SCRIPT.finditer(text):
+        name = m.group(3).rsplit("/", 1)[-1]
+        rest = text[m.end():]
+        if not re.search(rf"(?:\b(?:ba|z|da|k)?sh|\bsource|(?:^|[\s;&|])\.)\s+\S*{re.escape(name)}\b|\./{re.escape(name)}\b", rest):
+            continue
+        body = m.group(2).replace("\\n", "\n").replace("\\t", "\t")
+        inner = check_before_you_run(body, _nested=nested + 1)
+        if inner["verdict"] in ("DANGEROUS", "RISKY"):
+            worst = max(inner["findings"], key=lambda f: _RANK.get(f["severity"], 0))
+            line = text[: m.start()].count("\n") + 1
+            out.append({"rule": "written-script", "severity": worst["severity"], "line": line,
+                        "text": text.split("\n")[line - 1],
+                        "why": f"It writes a script to `{name}` and runs it. Inside that script: {worst['why']}",
+                        "safer": worst.get("safer") or "Read the script you are about to run first."})
+    return out
+
+
 def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals: bool = True,
                          disabled: frozenset[str] = frozenset(), sampler: Sampler | None = None,
-                         invoke_id: str = "", allowlist: bool = True) -> dict[str, Any]:
+                         invoke_id: str = "", allowlist: bool = True, _nested: int = 0) -> dict[str, Any]:
     """Layer 1 runs offline. `signals=False` runs the rule table alone and `disabled` switches capabilities off (tests).
     Layer 2 runs only when a `sampler` is given and Layer 1 said LOOKS OK or RISKY. It can only raise the verdict."""
     text = clean(str(text))
@@ -211,6 +246,8 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         if signals:
             sig = analyze(text, disabled)[0]
     findings = _merge(findings, sig)
+    if language != "python" and _nested < 2:
+        findings += _written_script_findings(norm.text, _nested)
     if signals and allowlist and not disabled and _verdict(findings) != "DANGEROUS":
         findings += _sequence_findings(language, norm.text)
     if signals and allowlist and not disabled and _verdict(findings) == "LOOKS OK":

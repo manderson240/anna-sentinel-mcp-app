@@ -342,6 +342,8 @@ def project_path(p: str) -> bool:
         return ".." not in parts and not (set(parts) & (_PROJ_BAD_DIRS | _PROJ_BAD_NAMES))
     if p.startswith(("/", "~")) or p.startswith(("$HOME", "${HOME}")):
         return False
+    if re.search(r"[{,]\s*(?:[/~$]|\.\.)", p) or _ST.get("away"):  # {/usr,/etc} expands outside, and after cd ~ a relative path is not yours
+        return False
     if p.startswith("$") and not p.startswith(("$PWD", "${PWD}")):
         return False
     parts = p.split("/")
@@ -2646,7 +2648,13 @@ _reg(
 
 # ------------------------------------------------------------------ round 10: wrappers that widen or tighten one tool
 
-_ST: dict[str, object] = {"outside": False, "findkey": False, "stage": 0, "bg": False}
+_ST: dict[str, object] = {"outside": False, "away": False, "findkey": False, "stage": 0, "bg": False}
+# A cd into one of these leaves the project, so relative paths after it are no longer your files.
+_AWAY_DIR = re.compile(
+    r"^(?:|~/?|\$\{?HOME\}?/?|/|[A-Za-z]:\\?|\.\.(?:/.*)?|.*/\.\.(?:/.*)?"
+    r"|/(?:etc|usr|bin|sbin|var|opt|lib|boot|root|home|Users|Applications|System|Library|Volumes|private)(?:/.*)?"
+    r"|(?:~|\$\{?HOME\}?)/(?:Documents|Desktop|Pictures|Library|Music|Movies|Videos|Public|\.ssh|\.config|\.aws|\.gnupg)(?:/.*)?)$"
+)
 _KEYISH = re.compile(r"pem|key|id_|secret|cred|\.env|\.ssh|passw|token|kdbx|p12|pfx|\.aws|wallet|\.gnupg", re.I)
 _SCRATCH_DIR = re.compile(r"^(?:/tmp|/var/tmp|/private/tmp|/dev/shm|[~$][\w{}]*/?(?:[\w.-]*/)*(?:Downloads|\.cache|\.Trash)|\$\{?TMPDIR\}?)(?:/|$)")
 
@@ -3508,6 +3516,10 @@ def check_cmd(c: Cmd, depth: int = 0) -> str:
         _ST["findkey"] = True
     if base in ("cd", "pushd") and len(c.words) > 1 and _SCRATCH_DIR.match(c.words[-1]):
         _ST["outside"] = True
+    if base in ("cd", "pushd", "Set-Location", "sl", "chdir"):
+        dest = next((w for w in c.words[1:] if not w.startswith("-")), "")
+        if _AWAY_DIR.match(dest.strip("'\"").rstrip("/\\") if dest not in ("/", "~/") else dest):
+            _ST["away"] = True
     return r
 
 
@@ -3534,7 +3546,7 @@ def unknowns(text: str, official: frozenset[int] = frozenset()) -> list[tuple[in
     from anna_sentinel.shell_rules import logical_lines, strip_comment
 
     out: list[tuple[int, str, str]] = []
-    _ST.update(outside=False, findkey=False, stage=0, bg=False)
+    _ST.update(outside=False, away=False, findkey=False, stage=0, bg=False)
     lines = logical_lines(text)
     skip_until = ""
     for n, raw in lines:
@@ -3756,6 +3768,10 @@ def powershell_unknowns(text: str) -> list[tuple[int, str, str]]:
             continue
         reason = ""
         rest_code = []
+        meth = re.search(r"\.(Delete|MoveTo|Encrypt|Replace|WriteAllText|WriteAllBytes|AppendAllText|SetLength)\s*\(", code, re.IGNORECASE)
+        if meth:  # .NET file methods skip every cmdlet check
+            out.append((n, line.strip(), f"It calls `.{meth.group(1)}()` on files, which changes or deletes them"))
+            continue
         pieces = re.split(r"(\|\||&&|[;|\n])", code)
         piped = False
         for idx in range(0, len(pieces), 2):
@@ -3813,7 +3829,13 @@ def is_windows_cmd(text: str) -> bool:
 _PY_BAD_MODULES = {
     "subprocess", "socket", "urllib", "urllib2", "urllib3", "requests", "httpx", "aiohttp", "http", "ftplib", "smtplib", "telnetlib", "ctypes", "pickle", "marshal",
     "importlib", "multiprocessing", "pty", "paramiko", "webbrowser", "shutil", "xmlrpc", "socketserver", "asyncio", "pexpect", "fabric", "plumbum", "winreg", "msvcrt", "cffi", "code", "runpy",
+    "pydoc", "tarfile", "zipfile", "sqlite3", "imaplib", "poplib", "nntplib",
 }
+# Only bad when called on `os`: str.replace and friends are everywhere.
+_PY_BAD_OS_CALLS = {"rename", "renames", "replace", "truncate", "ftruncate", "posix_spawn", "posix_spawnp", "link", "open"}
+# Bad on any object: they overwrite, unpack over, or send files.
+_PY_BAD_ATTR_CALLS = {"write_bytes", "write_text", "extractall", "pipepager", "tempfilepager", "HTTPHandler", "SMTPHandler", "SocketHandler"}
+_PY_WRITE_FLAGS = {"O_TRUNC", "O_WRONLY", "O_RDWR", "O_CREAT", "O_APPEND"}
 _PY_BAD_CALLS = {
     "eval", "exec", "compile", "__import__", "system", "popen", "remove", "unlink", "rmtree", "rmdir", "removedirs", "execv", "execve", "execl", "execvp", "spawn", "spawnl",
     "kill", "killpg", "chmod", "chown", "symlink", "startfile", "run", "Popen", "check_output", "check_call", "call", "getoutput", "urlopen", "urlretrieve", "fork", "setuid",
@@ -3844,8 +3866,12 @@ def python_unknowns(text: str) -> list[tuple[int, str, str]]:
         elif isinstance(node, ast.Call):
             f = node.func
             nm = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""
-            if nm in _PY_BAD_CALLS:
+            on_os = isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id == "os"
+            mode = node.args[1] if len(node.args) > 1 else next((k.value for k in node.keywords if k.arg == "mode"), None)
+            if nm in _PY_BAD_CALLS or nm in _PY_BAD_ATTR_CALLS or (on_os and nm in _PY_BAD_OS_CALLS):
                 add(node, f"it calls `{nm}`, which is not on the safe list")
-            elif nm == "open" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and any(c in str(node.args[1].value) for c in "wax+"):
+            elif nm == "open" and isinstance(mode, ast.Constant) and any(c in str(mode.value) for c in "wax+"):
                 add(node, "it opens a file for writing")
+        elif isinstance(node, ast.Attribute) and node.attr in _PY_WRITE_FLAGS:
+            add(node, f"it uses `{node.attr}`, which opens a file for writing")
     return out[:6]
