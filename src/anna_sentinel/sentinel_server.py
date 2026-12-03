@@ -114,8 +114,10 @@ def _run_claim_check(args: dict[str, Any]) -> dict[str, Any]:
 
 
 def handle_tools_call(req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
+    params = params if isinstance(params, dict) else {}
     name = params.get("name")
-    args = params.get("arguments", {})
+    args = params.get("arguments")
+    args = args if isinstance(args, dict) else {}
 
     if name == "check_before_you_run":
         result = check_before_you_run(str(args.get("text", "")))
@@ -149,8 +151,8 @@ def handle_tools_call(req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
 
     if name == "verify_receipt":
         src = str(args.get("source_code", ""))
-        receipt = args.get("receipt") or {}
-        valid = verify_attestation_receipt(src, receipt)
+        receipt = args.get("receipt")
+        valid = isinstance(receipt, dict) and verify_attestation_receipt(src, receipt)
         return {
             "jsonrpc": JSONRPC_VERSION,
             "id": req_id,
@@ -161,7 +163,8 @@ def handle_tools_call(req_id: Any, params: dict[str, Any]) -> dict[str, Any]:
         src = args.get("source_code", "")
         claims = args.get("claims", [])
         audit_res = audit_source(src).to_dict()
-        qag_res = _run_claim_check(args) if claims else None
+        offline = {k: v for k, v in args.items() if k != "use_model"}  # the card schema does not offer the model path
+        qag_res = _run_claim_check(offline) if claims else None
         surface = render_sentinel_surface(audit_res, qag_res)
         return {
             "jsonrpc": JSONRPC_VERSION,
@@ -185,6 +188,10 @@ def process_request(line: str) -> str | None:
             {"jsonrpc": JSONRPC_VERSION, "id": None, "error": {"code": -32700, "message": "Parse error"}}
         )
 
+    if not isinstance(data, dict):
+        return json.dumps(
+            {"jsonrpc": JSONRPC_VERSION, "id": None, "error": {"code": -32600, "message": "Invalid request"}}
+        )
     req_id = data.get("id")
     method = data.get("method")
 
@@ -193,7 +200,10 @@ def process_request(line: str) -> str | None:
     if method == "tools/list":
         return json.dumps(handle_tools_list(req_id))
     if method == "tools/call":
-        return json.dumps(handle_tools_call(req_id, data.get("params", {})))
+        try:
+            return json.dumps(handle_tools_call(req_id, data.get("params", {})))
+        except Exception as exc:  # noqa: BLE001  one bad call must not end the server
+            return json.dumps({"jsonrpc": JSONRPC_VERSION, "id": req_id, "error": {"code": -32603, "message": str(exc)}})
     if method == "notifications/initialized":
         return None
 
@@ -204,6 +214,7 @@ def process_request(line: str) -> str | None:
 
 def main() -> None:
     log.info("Starting anna-sentinel-mcp-app JSON-RPC server on stdio...")
+    sys.stdin.reconfigure(encoding="utf-8", errors="replace")
     for line in sys.stdin:
         line = line.strip()
         if not line:
