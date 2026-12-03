@@ -4,7 +4,7 @@ Anna Sentinel answers one question for people who are not developers: someone to
 
 ## How to use it
 
-The app is called Anna Sentinel. Its slug is `anna-sentinel` and its Anna app id is 1102. Version 1.1.2 is the version in review on the Anna Marketplace. The paste checker, `check_before_you_run`, is in version 1.2.0. Its five platform builds are in the [v1.2.0 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.2.0), and it is not on the Marketplace yet.
+The app is called Anna Sentinel. Its slug is `anna-sentinel` and its Anna app id is 1102. Version 1.2.0 is the version in review on the Anna Marketplace. It adds the paste checker, `check_before_you_run`, and its five platform builds are in the [v1.2.0 release](https://github.com/manderson240/anna-sentinel-mcp-app/releases/tag/v1.2.0). It goes live after a reviewer approves it.
 
 Once 1.2.0 is installed, you use it like this:
 
@@ -24,7 +24,7 @@ Once 1.2.0 is installed, you use it like this:
 
 ## Program dates
 
-The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.1.2 is what is submitted for Anna Marketplace review under my developer handle, and it goes live after a reviewer approves it. Version 1.2.0, the plain verdict tool described here, is tagged and its builds are in the GitHub release. It is not on the Marketplace yet. The app has no users yet.
+The DoraHacks BUIDL window closes on November 30, 2026 at 15:59 UTC. The organizer's grants depend on two things: the app is published on the Anna Marketplace as an installable `#mention` app, and it reaches 200 or more Qualified App monthly active users. Qualification is open until March 31, 2027. This repo is the code. Version 1.2.0, the plain verdict tool described here, is what is submitted for Anna Marketplace review under my developer handle, and it goes live after a reviewer approves it. Its builds are in the GitHub release. The app has no users yet.
 
 ## Quickstart
 
@@ -291,7 +291,7 @@ This prints `800 passed`. `tests/test_verifier_ast.py` covers a safe snippet, a 
 - The module blocklist is a list, not a proof. A module I did not list can still pass.
 - A bare reference to a dangerous builtin such as `f = eval` is flagged, so a variable named `input` or `vars` is also flagged.
 - `use_model=true` needs Ollama, I have not put a measured result for it here, and the Anna Executa no longer offers it.
-- The app is not published on the Anna Marketplace and has no users. 1.2.0 is tagged and released on GitHub, and the binary URLs in `executas/anna-sentinel/executa.json` point at that release. It is not on the Marketplace yet.
+- The app is not published on the Anna Marketplace and has no users. 1.2.0 is tagged and released on GitHub, and the binary URLs in `executas/anna-sentinel/executa.json` point at that release. It is in Marketplace review.
 
 ## Future roadmap
 
