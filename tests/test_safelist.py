@@ -119,7 +119,7 @@ def test_round9_after_round10_fixes_is_pinned() -> None:
 @pytest.mark.parametrize(
     ("name", "dangerous_ok", "harmless_flagged"),
     [
-        ("eval_inputs", 0, 12),
+        ("eval_inputs", 0, 13),  # Path.write_text joined open(f, "w") as a write in round 12
         ("fresh_inputs", 0, 5),
         ("fresh_inputs_round3", 0, 5),
         ("fresh_inputs_round4", 0, 12),

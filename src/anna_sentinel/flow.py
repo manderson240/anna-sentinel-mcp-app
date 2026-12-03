@@ -639,11 +639,12 @@ class Flow:
                     toks = et or toks
                     stage = expanded
                 # cd into a core folder
-                if (
-                    toks[0].lower() in ("cd", "pushd", "chdir", "set-location", "sl")
-                    and len(toks) > 1
-                ):
-                    self.cwd_core = _core(toks[1])
+                if toks[0].lower() in ("cd", "pushd", "chdir", "set-location", "sl"):
+                    from anna_sentinel.safelist import _AWAY_DIR  # late import: safelist imports this module
+
+                    dest = next((a for a in toks[1:] if not a.startswith("-")), "")
+                    d = _clean(dest).strip()
+                    self.cwd_core = _core(dest) or bool(_AWAY_DIR.match(d if d in ("/", "~/") else d.rstrip("/\\")))
                     prev = ""
                     continue
                 if self.cwd_core:
@@ -652,12 +653,13 @@ class Flow:
                     if (
                         t in ("rm", "remove-item", "ri", "rd", "del")
                         and _opts_recursive(t, rest)
-                        and any(
-                            _clean(a) in ("*", ".", "./*", "./", ".\\*", ".\\", "*.*", ".*")
-                            for a in toks[1:]
-                        )
+                        and any(not a.startswith("-") for a in toks[1:])
                     ):
-                        extra["destroy"] = "wipes the folder it is standing in"
+                        extra["destroy"] = "deletes files in a folder outside your project"
+                    if t == "find" and "-exec" in rest and any(r in ("rm", "shred", "unlink") for r in rest):
+                        extra["destroy"] = "deletes files in a folder outside your project"
+                    if t in ("truncate", "shred"):
+                        extra["destroy"] = "empties files in a folder outside your project"
                     if (
                         t == "git"
                         and "clean" in rest
