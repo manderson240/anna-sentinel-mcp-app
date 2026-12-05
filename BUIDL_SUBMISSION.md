@@ -52,7 +52,7 @@ People get told to paste commands into a terminal by strangers, chat bots and fa
 
 ### Verification
 
-`uv run pytest -q` prints `828 passed` on the current main branch, which is 8 commits after the `v1.2.0` tag in review. Those commits add more blocked write patterns and fix reason texts, so a few verdicts on main are stricter than on 1.2.0. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `828 passed` on the current main branch, which is ahead of the `v1.2.0` tag in review. The later code commits catch a cd out of the project, written then run scripts and more Python and PowerShell writes, escape reason text, and answer bad frames with an error, so a few verdicts on main are stricter than on 1.2.0. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 
