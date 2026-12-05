@@ -44,15 +44,15 @@ Published with the `anna-app` CLI under my developer handle (app id 1102). Versi
 
 ### Why I built this
 
-An agent that writes or runs code needs a cheap check before it acts, and an agent that cites a source needs a check that the source says it. I wanted both as tools an Anna app can call, with a checksum receipt for the snippet that was audited.
+People get told to paste commands into a terminal by strangers, chat bots and fake support pages. Most of them cannot read bash or PowerShell. I wanted one plain answer before they press Enter: is this safe, and if not, which line and why. The older developer tools (a Python audit, a claim check and a checksum receipt) stay in the app for agents.
 
 ### How it works
 
-`audit_code` parses Python with the standard library `ast` module and rejects dangerous imports, calls and dunder attributes, including aliased and wildcard imports. It returns the violations and an HMAC-SHA256 receipt. `verify_receipt` recomputes the hash and signature. `verify_claims` scores claims against a source text by token overlap and a negation flag, or with a model through Ollama when `use_model=true`. `create_a2ui_card` builds a JSON review card. The same tools run over MCP stdio and as an Anna Executa plugin (`describe`, `health`, `invoke`), with the Schema v4 App manifest in `manifest.json` and the store metadata in `app.json`.
+`check_before_you_run` takes the pasted text, normalizes it, detects bash, zsh, PowerShell or Python, scores what it can do (fetch, execute, decode, exfiltrate, destroy, disable a defense, persist or gain privilege, hide itself) and checks 44 rules. It answers DANGEROUS, RISKY or LOOKS OK with the flagged line, a one sentence reason and a safer way. If the user's Anna model is available it can ask for a second opinion that can only raise the verdict. `audit_code` parses Python with the standard library `ast` module and rejects dangerous imports, calls and dunder attributes, including aliased and wildcard imports. It returns the violations and an HMAC-SHA256 receipt. `verify_receipt` recomputes the hash and signature. `verify_claims` scores claims against a source text by token overlap and a negation flag, or with a model through Ollama when `use_model=true`. `create_a2ui_card` builds a JSON review card. The same tools run over MCP stdio and as an Anna Executa plugin (`describe`, `health`, `invoke`), with the Schema v4 App manifest in `manifest.json` and the store metadata in `app.json`.
 
 ### Verification
 
-`uv run pytest -q` prints `828 passed` on the 1.2.0 code in the repo. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `828 passed` on the current main branch, which is 8 commits after the `v1.2.0` tag in review. Those commits add more blocked write patterns and fix reason texts, so a few verdicts on main are stricter than on 1.2.0. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 
