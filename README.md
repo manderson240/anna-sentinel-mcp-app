@@ -305,7 +305,7 @@ This prints `828 passed`. `tests/test_verifier_ast.py` covers a safe snippet, a 
 - The AST audit is a static check. It is not a sandbox and it does not run the code.
 - Without `ANNA_SENTINEL_SECRET_KEY` the receipt is signed with a public development key and says `signed_with_default_key: true`. Anyone can forge it, so do not treat a receipt from an installed copy as an attestation.
 - `check_before_you_run` judges what the text can do, not what it is. LOOKS OK means nothing fired and every command and option is on my known-safe list. It does not mean safe.
-- Known misses that I decided not to cover: `DROP DATABASE`, `git push --force`, and `sudo rm -rf /var/lib`. They are not terminal safety patterns I can classify without context.
+- `DROP DATABASE`, `git push --force` and `sudo rm -rf /var/lib` come back RISKY, not DANGEROUS. Whether they destroy something depends on context the paste does not show, so I do not raise them. The reason shown for `git push --force` is the generic delete reason, which is not exact.
 - A relative path counts as your project. A fresh terminal starts in your home folder, so `rm -rf Documents` or `Remove-Item -Recurse Documents` with no `cd` before it is still LOOKS OK. So are `git reset --hard` and `git clean -fdx`, on purpose, and sending relative files out with `scp` or `git push`.
 - In a long paste the AI second opinion sees the head, the tail and the flagged lines. A line that Layer 1 missed in the middle of a long paste never reaches it.
 - It does not follow what a downloaded script does, and it cannot see inside text it was not told to decode.
