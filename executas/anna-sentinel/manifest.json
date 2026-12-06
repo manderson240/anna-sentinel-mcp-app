@@ -1,6 +1,6 @@
 {
   "name": "anna-sentinel",
-  "display_name": "Anna Sentinel Code & Claim Verifier",
+  "display_name": "Anna Sentinel",
   "version": "1.2.0",
   "description": "Paste a command or script before you run it. Get one plain verdict: DANGEROUS, RISKY or LOOKS OK, with the flagged line, why, and a safer way. Also audits Python and checks claims against a source text.",
   "author": "Mike Anderson",

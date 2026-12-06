@@ -45,10 +45,16 @@ def clean(text: str) -> str:
     return "\n".join(lines).strip("\n")
 
 
+_WIN_RUN_BOX = frozenset({"mshta", "rundll32", "regsvr32", "certutil", "bitsadmin", "cmd", "wscript", "cscript"})
+
+
 def detect_language(text: str) -> str:
     first = text.lstrip().split("\n", 1)[0]
     if first.startswith("#!"):
         return "python" if "python" in first else "shell"
+    words = first.split()
+    if words and re.sub(r"\.exe$", "", words[0].lower()) in _WIN_RUN_BOX:
+        return "powershell"
     if _PS_HINT.search(text) and not _PY_HINT.search(text):
         return "powershell"
     if _PY_HINT.search(text):

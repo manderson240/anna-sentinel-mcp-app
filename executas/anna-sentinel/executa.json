@@ -1,6 +1,6 @@
 {
   "slug": "anna-sentinel",
-  "name": "Anna Sentinel Code & Claim Verifier",
+  "name": "Anna Sentinel",
   "version": "1.2.0",
   "executa_type": "tool",
   "description": "Paste a command or script before you run it. Get one plain verdict: DANGEROUS, RISKY or LOOKS OK, with the flagged line, why, and a safer way. Also audits Python and checks claims against a source text.",
