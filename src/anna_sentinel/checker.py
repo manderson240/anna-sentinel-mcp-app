@@ -48,13 +48,16 @@ def clean(text: str) -> str:
 _WIN_RUN_BOX = frozenset({"mshta", "rundll32", "regsvr32", "certutil", "bitsadmin", "cmd", "wscript", "cscript"})
 
 
+def _is_run_box(text: str) -> bool:
+    """Display only: the first word is a Windows Run-box tool. Never used to pick rules."""
+    words = text.lstrip().split(None, 1)
+    return bool(words) and re.sub(r"\.exe$", "", words[0].lower()) in _WIN_RUN_BOX
+
+
 def detect_language(text: str) -> str:
     first = text.lstrip().split("\n", 1)[0]
     if first.startswith("#!"):
         return "python" if "python" in first else "shell"
-    words = first.split()
-    if words and re.sub(r"\.exe$", "", words[0].lower()) in _WIN_RUN_BOX:
-        return "powershell"
     if _PS_HINT.search(text) and not _PY_HINT.search(text):
         return "powershell"
     if _PY_HINT.search(text):
@@ -124,7 +127,7 @@ def _md_safe(text: str) -> str:
     return "`".join(parts)
 
 
-def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
+def _blocks(verdict: str, language: str, findings: list[dict], label: str = "") -> list[dict]:
     head = {"DANGEROUS": "## DANGEROUS. Do not run this.",
             "RISKY": "## RISKY. Read it closely before you run it.",
             "LOOKS OK": "## LOOKS OK. Every command and option in it is on my known-safe list."}[verdict]
@@ -133,7 +136,7 @@ def _blocks(verdict: str, language: str, findings: list[dict]) -> list[dict]:
     for f in findings:
         by_line.setdefault(f["line"], []).append(f)
     flagged = sum(1 for fs in by_line.values() if any(f["severity"] != "note" for f in fs))
-    blocks = [f"{head}\n\nChecked as {names[language]}. {flagged} line(s) flagged.\n\n_{CAVEAT}_"]
+    blocks = [f"{head}\n\nChecked as {label or names[language]}. {flagged} line(s) flagged.\n\n_{CAVEAT}_"]
     groups = list(by_line.items())
     for n, fs in groups[:MAX_FINDING_BLOCKS]:
         level = "danger" if any(f["severity"] == "danger" for f in fs) else ("risky" if any(f["severity"] == "risky" for f in fs) else "note")
@@ -268,7 +271,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
         findings.append(extra)
         verdict = _verdict(findings)
     findings.sort(key=lambda f: (f["line"], f["severity"] != "danger"))
-    blocks = _blocks(verdict, language, findings)
+    blocks = _blocks(verdict, language, findings, "a Windows command" if _is_run_box(text) else "")
     blocks[0]["text"] = (blocks[0]["text"] + f"\n\n**AI second opinion:** {opinion['note']}")[:BLOCK_MAX]
     if norm.changed and signals:
         notes = "; ".join(dict.fromkeys(norm.notes))
