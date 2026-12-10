@@ -3410,6 +3410,253 @@ _wrap("go", _go_run_file)
 _wrap("terraform", _terraform_plan)
 
 
+# ------------------------------------------------------------------ round 13: version and help flags, read-only system queries
+# Each rule below allows an exact, closed set of argument shapes. Anything else falls through to the old answer.
+
+
+def _unknown(name: str, args: list[str]) -> str:
+    return f"unrecognized command `{name}`"
+
+
+_VER_FLAGS = ("--version", "-version", "-V", "--help")
+_VER_TOOLS = [
+    "docker",
+    "make",
+    "gcc",
+    "g++",
+    "cc",
+    "clang",
+    "clang++",
+    "swift",
+    "swiftc",
+    "kotlin",
+    "kotlinc",
+    "scala",
+    "erl",
+    "elixir",
+    "mongod",
+    "mongosh",
+    "code",
+    "vim",
+    "nano",
+    "tmux",
+    "screen",
+    "nginx",
+    "nvm",
+    "pyenv",
+    "rbenv",
+    "asdf",
+    "sdk",
+    "flutter",
+    "uv",
+    "poetry",
+    "aws",
+    "gcloud",
+    "az",
+    "brew",
+    "gem",
+    "curl",
+    "wget",
+    "ssh",
+    "psql",
+    "mysql",
+    "sqlite3",
+    "python",
+    "python3",
+]
+_VER_WORD = {
+    "gcloud",
+    "sdk",
+    "pyenv",
+    "rbenv",
+    "nvm",
+}  # `version` is a subcommand that only prints
+
+
+def _version_only(name: str, args: list[str]):
+    if len(args) != 1:
+        return None
+    if args[0] in _VER_FLAGS or (args[0] == "-h" and name in ("python", "python3")):
+        return ""
+    if args[0] == "version" and name in _VER_WORD:
+        return ""
+    if args[0] == "help" and name == "brew":
+        return ""
+    return None
+
+
+_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]*")
+_MANAGER_READS = {
+    "nvm": [["ls"], ["list"], ["current"], ["--version"]],
+    "pyenv": [["versions"], ["version"], ["--version"], ["versions", "--bare"]],
+    "rbenv": [["versions"], ["version"], ["--version"]],
+    "asdf": [["list"], ["current"], ["--version"]],
+    "sdk": [["version"], ["current"]],
+}
+_NETSETUP_READS = {
+    "-listallhardwareports",
+    "-listallnetworkservices",
+    "-listnetworkserviceorder",
+    "-getinfo",
+    "-getdnsservers",
+    "-getairportnetwork",
+}
+
+
+def _readonly_query(name: str, args: list[str]):
+    a = args
+    plain = lambda x: re.fullmatch(r"[\w.:-]+", x) is not None
+    ok = False
+    if name == "pmset":
+        ok = a[:1] == ["-g"] and all(re.fullmatch(r"[a-z]+", x) for x in a[1:])
+    elif name == "scutil":
+        ok = len(a) == 2 and a[0] == "--get" and re.fullmatch(r"\w+", a[1]) is not None
+    elif name == "networksetup":
+        ok = (
+            a[:1]
+            and a[0] in _NETSETUP_READS
+            and all(plain(x) or x == "Wi-Fi" for x in a[1:])
+            and len(a) <= 2
+        )
+    elif name == "hostnamectl":
+        ok = a in ([], ["status"])
+    elif name == "timedatectl":
+        ok = a in ([], ["status"], ["show"], ["list-timezones"])
+    elif name == "loginctl":
+        ok = a in (["list-sessions"], ["list-users"])
+    elif name == "arp":
+        ok = a in (["-a"], ["-an"], ["-n"])
+    elif name == "route":
+        ok = a in (["-n"], ["print"])
+    elif name in ("whois", "tracert"):
+        ok = len(a) == 1 and _HOST.fullmatch(a[0]) is not None
+    elif name == "getconf":
+        ok = len(a) == 1 and re.fullmatch(r"-a|[A-Z_]+", a[0]) is not None
+    elif name == "ulimit":
+        ok = a in (["-a"], ["-n"], ["-Sn"], ["-Hn"], ["-s"])
+    elif name == "say":
+        ok = bool(a) and not any(
+            x.startswith("-") for x in a
+        )  # text only, no -o file and no voice options
+    elif name == "wsl":
+        ok = a in (
+            ["--list"],
+            ["-l"],
+            ["--list", "--verbose"],
+            ["-l", "-v"],
+            ["-l", "--verbose"],
+            ["--status"],
+            ["--version"],
+        )
+    elif name in _MANAGER_READS:
+        ok = a in _MANAGER_READS[name] or (
+            name in ("asdf", "sdk")
+            and len(a) == 2
+            and a[0] in ("list",)
+            and plain(a[1])
+        )
+    elif name == "nginx":
+        ok = a in (["-v"], ["-V"], ["-t"])
+    elif name == "tmux":
+        ok = a in (["ls"], ["list-sessions"])
+    elif name == "screen":
+        ok = a in (["-ls"], ["-list"])
+    return (
+        ""
+        if ok
+        else f"`{name}` is asked for more than a read-only query, so it is not on the safe list"
+    )
+
+
+def _nc_check(name: str, args: list[str]):
+    """`nc -zv host port` only asks whether a port answers. Listening, -e and -c stay as they were."""
+    if (
+        len(args) >= 3
+        and args[0] in ("-zv", "-vz")
+        and _HOST.fullmatch(args[1])
+        and all(re.fullmatch(r"\d+(?:-\d+)?", p) for p in args[2:])
+    ):
+        return ""
+    return None
+
+
+def _go_env(name: str, args: list[str]):
+    if args[:1] == ["env"] and all(
+        x == "-json" or re.fullmatch(r"[A-Z0-9_]+", x) for x in args[1:]
+    ):
+        return ""
+    return None
+
+
+def _git_read_key(name: str, args: list[str]):
+    """`git config user.name` with one name and no value only prints the setting."""
+    if args[:1] == ["config"]:
+        rest = args[1:]
+        while rest[:1] and rest[0] in ("--global", "--local", "--get"):
+            rest = rest[1:]
+        if len(rest) == 1 and re.fullmatch(r"[A-Za-z][\w-]*\.[\w.-]+", rest[0]):
+            return ""
+    return None
+
+
+def _java_extra(name: str, args: list[str]):
+    if name != "java" or not args:
+        return None
+    if all(
+        a == "-version"
+        or re.fullmatch(r"-XshowSettings:(?:all|properties|vm|system|locale)", a)
+        for a in args
+    ):
+        return ""
+    if re.fullmatch(r"(?:[a-z]\w*\.)*[A-Z]\w*", args[0]) and all(
+        re.fullmatch(r"[\w.=-]+", x) for x in args[1:]
+    ):
+        return ""  # `java Main` runs a class compiled in the folder you are in, like `python3 analyze.py`
+    return None
+
+
+def _cloud_logs(name: str, args: list[str]):
+    words = [a for a in args if not a.startswith("-")]
+    if name == "gcloud" and words[:3] == ["functions", "logs", "read"]:
+        return ""
+    if name == "az" and words[:3] == ["webapp", "log", "tail"]:
+        return ""
+    return None
+
+
+def _vault_view(name: str, args: list[str]) -> str:
+    if name != "ansible-vault":
+        return "not on the safe list"
+    if args == ["--version"]:
+        return ""
+    if (
+        len(args) == 2
+        and args[0] == "view"
+        and project_path(args[1])
+        and not args[1].startswith("-")
+    ):
+        return ""
+    return "`ansible-vault` is asked to change or encrypt a file, which is not on the safe list"
+
+
+for _n in "pmset scutil networksetup hostnamectl timedatectl loginctl arp route whois tracert getconf ulimit say wsl nginx tmux screen".split():
+    SAFE[_n] = _readonly_query
+for _n in _MANAGER_READS:
+    SAFE[_n] = _readonly_query
+for _n in _VER_TOOLS:
+    if _n not in SAFE:
+        SAFE[_n] = _unknown
+    _wrap(_n, _version_only)
+SAFE["md5"] = _any
+SAFE["ansible-vault"] = _vault_view
+_wrap("nc", _nc_check)
+_wrap("go", _go_env)
+_wrap("git", _git_read_key)
+_wrap("java", _java_extra)
+_wrap("gcloud", _cloud_logs)
+_wrap("az", _cloud_logs)
+
+
 def _words_name(w0: str) -> tuple[str, str]:
     if "$" in w0 or "`" in w0:
         return "", f"the command name `{w0}` is a variable"

