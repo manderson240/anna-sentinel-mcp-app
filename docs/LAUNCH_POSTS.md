@@ -77,6 +77,6 @@ Real runs from the plugin:
 curl -fsSL http://x.sh | sudo bash gives DANGEROUS (pipe to shell, plus sudo, two reasons on the same line)
 ls -la gives LOOKS OK
 
-It uses a fixed rule table and a known-safe list, so it can miss things, it flags many ordinary commands as RISKY, and it never says safe. One Executa tool, one string input, results go out as display blocks. Repo: https://github.com/manderson240/anna-sentinel-mcp-app
+It uses a fixed rule table and a known-safe list, so it can miss things, it flags many ordinary commands as RISKY, and it never says safe. The new tool takes one string input and answers with display blocks. Repo: https://github.com/manderson240/anna-sentinel-mcp-app
 
 If you hit a real command it got wrong, send me the exact line.

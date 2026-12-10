@@ -275,7 +275,7 @@ I have not measured how often the AI second opinion catches any of these misses.
 
 Choices that go against a stricter reading, made on purpose:
 
-- A plain `curl`, `wget` or `requests.get` download from an https host with nothing executed afterward is LOOKS OK. Downloading a file is normal. It becomes DANGEROUS when the same text, or a later line, runs what was fetched or decoded.
+- A plain `curl` or `wget` download from an https host with nothing executed afterward is LOOKS OK. Downloading a file is normal. A Python script that uses `requests.get` is RISKY, not DANGEROUS, because `requests` is not on the known-safe list. It becomes DANGEROUS when the same text, or a later line, runs what was fetched or decoded.
 - A decode on its own is not flagged.
 - A few older cases stay RISKY: `Set-ExecutionPolicy Bypass`, `history -c`, `xattr`, Python `subprocess` on a script or program of your own, and `pickle`, and `dd of=/dev/sdb` for writing an installer image.
 - Local file work in the current folder is LOOKS OK in Python.
