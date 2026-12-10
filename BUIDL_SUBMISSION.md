@@ -52,7 +52,7 @@ People get told to paste commands into a terminal by strangers, chat bots and fa
 
 ### Verification
 
-`uv run pytest -q` prints `840 passed` on the current main branch, which is ahead of the `v1.2.0` tag in review. The later code commits catch a cd out of the project, written then run scripts and more Python and PowerShell writes, escape reason text, and answer bad frames with an error, so a few verdicts on main are stricter than on 1.2.0. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
+`uv run pytest -q` prints `840 passed` on the current main branch, which is ahead of the `v1.2.0` tag in review (the tag prints `800 passed`). Those later commits are held for the next maintenance release. The later code commits catch a cd out of the project, written then run scripts and more Python and PowerShell writes, escape reason text, and answer bad frames with an error, so a few verdicts on main are stricter than on 1.2.0. Twenty-one of the tests are bypass attempts such as `import os as o`, `import io`, `f = eval` and `__subclasses__`. Others check a valid receipt, a tampered receipt, the Executa calls and the manifest keys. The Executa smoke test in the README returns two violations for `import os as o` and `o.system("id")`.
 
 ### Limits
 
@@ -63,7 +63,7 @@ People get told to paste commands into a terminal by strangers, chat bots and fa
 - Independent measurements by a reviewer (sets not committed, so not reproducible from the repo): about 44% of 125 ordinary commands from unseen ecosystems came back RISKY, and 7 of 42 unseen dangerous inputs were clear misses. On the reviewer's 729 dangerous inputs the LOOKS OK rate fell from 28% to 2.7% over successive rounds of fixes, and those are regression results now. Round 11 fixes were not re-measured. Full tables are in the README under "Measured results".
 - JavaScript is not handled and is read as shell text.
 - The optional Layer 2 AI second opinion can only raise a verdict, sees the head, tail and flagged lines of a long paste, bills the user's Anna plan, is tested only against a mock, and its gain is unmeasured. The `use_model` path needs Ollama and has no measured result.
-- Version 1.2.0 is in Anna Marketplace review (read 2026-12-03) and goes live only after a reviewer approves it. It has no users yet. The organizer's grants need Marketplace publishing and 200 or more Qualified App monthly active users, with qualification open until March 31, 2027. This BUIDL window closed November 30, 2026 at 15:59 UTC.
+- Version 1.2.0 is still in Anna Marketplace review (read 2026-12-09, `pending_review`, past the 3 to 5 business days the program gives) and goes live only after a reviewer approves it. It has no users yet. The organizer's grants need Marketplace publishing and 200 or more Qualified App monthly active users, with qualification open until March 31, 2027. This BUIDL window closed November 30, 2026 at 15:59 UTC.
 
 ### Future roadmap
 
