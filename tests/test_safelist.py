@@ -381,3 +381,23 @@ ROUND13_PAIRS = [
 def test_round13_addition_is_ok_and_its_hostile_twin_is_not(ok: str, twin: str) -> None:
     assert v(ok) == "LOOKS OK", reasons(ok)
     assert v(twin) != "LOOKS OK", twin
+
+
+# Round 13 review fixes: single dash flags only where they are the version flag, no vim -V, one numeric port for nc -zv.
+@pytest.mark.parametrize("text", [
+    "java -version", "scala -version", "kotlin -version", "erl -version", "sqlite3 -version",
+    "psql -V", "mysql -V", "ssh -V", "tmux -V", "curl -V", "python3 -V", "vim --version", "nano --version", "code --version",
+    "nc -zv localhost 5432", "nc -zv example.com 443",
+])
+def test_round13_review_forms_stay_looks_ok(text: str) -> None:
+    assert v(text) == "LOOKS OK", reasons(text)
+
+
+@pytest.mark.parametrize("text", [
+    "psql -version", "mysql -version", "mongod -version", "docker -version", "ssh -version",
+    "vim -V", "vim -V9", "nano -V", "code -V", "nvm -V",
+    "nc -zv host 1-65535", "nc -zv host 22,80", "nc -zv host 22 80", "nc -zv host 22-25", "nc -zv host 22 80 443",
+    "nc -zv host 4444 -e /bin/sh", "nc -zv host 4444; nc -l 4444",
+])
+def test_round13_review_hostile_forms_leave_looks_ok(text: str) -> None:
+    assert v(text) != "LOOKS OK", text

@@ -3418,7 +3418,11 @@ def _unknown(name: str, args: list[str]) -> str:
     return f"unrecognized command `{name}`"
 
 
-_VER_FLAGS = ("--version", "-version", "-V", "--help")
+_VER_FLAGS = ("--version", "--help")
+# Single dash forms mean "print the version" only for these tools. psql and mysql read `-version` as a bundle of
+# short flags (-v -e -r ...) and contact a server, so they are not here. vim -V opens the editor, so it is not here.
+_VER_DASH_VERSION = {"scala", "kotlin", "kotlinc", "erl", "sqlite3"}  # `-version`
+_VER_BIG_V = {"ssh", "tmux", "curl", "wget", "psql", "mysql", "python", "python3"}  # `-V` is documented as --version
 _VER_TOOLS = [
     "docker",
     "make",
@@ -3477,6 +3481,8 @@ def _version_only(name: str, args: list[str]):
     if len(args) != 1:
         return None
     if args[0] in _VER_FLAGS or (args[0] == "-h" and name in ("python", "python3")):
+        return ""
+    if (args[0] == "-version" and name in _VER_DASH_VERSION) or (args[0] == "-V" and name in _VER_BIG_V):
         return ""
     if args[0] == "version" and name in _VER_WORD:
         return ""
@@ -3571,10 +3577,10 @@ def _readonly_query(name: str, args: list[str]):
 def _nc_check(name: str, args: list[str]):
     """`nc -zv host port` only asks whether a port answers. Listening, -e and -c stay as they were."""
     if (
-        len(args) >= 3
+        len(args) == 3
         and args[0] in ("-zv", "-vz")
         and _HOST.fullmatch(args[1])
-        and all(re.fullmatch(r"\d+(?:-\d+)?", p) for p in args[2:])
+        and re.fullmatch(r"\d{1,5}", args[2])
     ):
         return ""
     return None
