@@ -45,5 +45,5 @@ def test_reviewer_eval_counts_are_pinned_at_current_code() -> None:
 
 def test_reviewer_sets_are_data_pytest_cannot_collect() -> None:
     names = [p.name for p in (HERE / "reviewer_sets").glob("*.py")]
-    assert len(names) == 7
+    assert len(names) == 8  # the seven reviewer files and heldout_round13.py
     assert not [n for n in names if n.startswith("test_") or n.endswith("_test.py")]
