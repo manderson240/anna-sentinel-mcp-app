@@ -20,16 +20,18 @@ I could not get a new unseen set of dangerous inputs. The dangerous side is meas
 
 `uv run pytest -q` prints `941 passed` (800 on the v1.2.0 tag).
 
-## Exact steps (only after 1.2.0 is approved and released)
+## Exact steps (apply now)
 
-I run none of these. They are for you, in order.
+Anna Marketplace rejected 1.2.0 on 2026-12-14 with no reason given. 1.2.0 was never published, so 1.2.1 goes to review in its place. I run none of these. They are for you, in order.
 
 1. Merge `release/1.2.1` into `main` through a pull request.
 2. `git tag v1.2.1` on that main commit.
-3. `git push origin v1.2.1` (the workflow builds the five archives into a GitHub Release).
-4. `anna-app validate --strict`
-5. `anna-app apps publish`
-6. `anna-app apps submit-review`
-7. After review approves it: `anna-app apps release 1.2.1 --dry-run`
-8. Then `anna-app apps release 1.2.1`
-9. After the release, update the README and BUIDL_SUBMISSION.md so they say 1.2.1 is what users get, and the posts if they name a version.
+3. `git push origin v1.2.1`
+4. Wait until the build workflow has attached all five archives to the v1.2.1 GitHub Release.
+5. `anna-app validate --strict`
+6. `anna-app apps publish`
+7. `anna-app apps submit-review`
+8. `anna-app apps status anna-sentinel --json` and confirm it says `pending_review`.
+9. After review approves it: `anna-app apps release 1.2.1 --dry-run`
+10. Then `anna-app apps release 1.2.1`
+11. Send the posts in `docs/LAUNCH_POSTS.md`. Nothing in them has been posted.
