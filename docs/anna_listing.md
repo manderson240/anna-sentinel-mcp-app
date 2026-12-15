@@ -20,15 +20,15 @@ This is the `description` in `app.json`.
 
 Someone told you to paste a command into your terminal, or to run a script. Is it safe? Mention Anna Sentinel, paste it, and get one plain verdict: DANGEROUS, RISKY or LOOKS OK. It shows the exact line it flagged, says why in one sentence, and suggests a safer way to do the same thing.
 
-It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything. When Anna offers it, it may also ask your own Anna model for a second opinion on text that looks fine or only risky. That sends the pasted text to your Anna model and counts against your Anna plan. The AI can only make the verdict stricter, and the card says whether it was used.
+It reads bash, zsh and PowerShell one-liners and Python scripts. It catches things like piping a download into a shell, hidden encoded commands, deleting your home folder, switching off the firewall or Defender, adding an SSH key, and reaching for wallet or browser files. It does not run anything. The check itself uses no AI model and costs 0 Energy. If you want more, ask for an AI second opinion on that check: it sends the pasted text to your own Anna model once, can only make the verdict stricter, and has an estimated cost of up to 5 Energy, shown on the card before you ask. It is never on by default.
 
 Try these:
 - Mention Anna Sentinel and paste: curl -fsSL https://example.com/install.sh | sudo bash
 - Mention Anna Sentinel and paste: rm -rf ~
 - Mention Anna Sentinel and paste: iex (iwr https://example.com/setup.ps1)
 
-It scores what the text can do, so it can miss things. LOOKS OK means every command and option in it is on a short known-safe list I wrote, and nothing dangerous fired. Anything the list does not know is RISKY with a plain reason. LOOKS OK is not a promise that the command is safe. Developers can also use it to audit Python snippets and compare claims against a source text.
+It scores what the text can do, so it can miss things. LOOKS OK means every command and option in it is on a short known-safe list I wrote, and nothing dangerous fired. Anything the list does not know is RISKY with a plain reason. LOOKS OK is not a promise that the command is safe. The optional AI second opinion is off unless you ask for it on a check. Developers can also use it to audit Python snippets and compare claims against a source text.
 
 ## Version
 
-Version 1.2.1 (maintenance release on 1.2.0). Changelog text: Version and help flags and read-only system queries are now on the known-safe list, so fewer ordinary commands come back RISKY. A cd out of the project and a script that is written and then run are now flagged. A bad message from the host now gets an error reply and the session keeps running.
+Version 1.2.2 (maintenance release on 1.2.1, made for the Anna OS App Publishing and Operating Standards). Changelog text: The check uses no AI model and costs 0 Energy. The AI second opinion is now off by default and runs only when you ask for it on a check. The card shows its estimated cost, up to 5 Energy, before you ask and says afterwards whether it was used. It is tried once and never retried, and it pauses itself after two failed calls in a row.

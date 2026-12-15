@@ -1,7 +1,7 @@
 {
   "slug": "anna-sentinel",
   "name": "Anna Sentinel",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "executa_type": "tool",
   "description": "Paste a command or script before you run it. Get one plain verdict: DANGEROUS, RISKY or LOOKS OK, with the flagged line, why, and a safer way. Also audits Python and checks claims against a source text.",
   "tool_id": "tool-dev-anna-sentinel",
@@ -19,27 +19,27 @@
     "supports_protocol": true,
     "binary_urls": {
       "linux-x86_64": {
-        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.1/anna-sentinel-linux-x86_64.tar.gz",
+        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.2/anna-sentinel-linux-x86_64.tar.gz",
         "entrypoint": "bin/anna-sentinel",
         "format": "tar.gz"
       },
       "linux-aarch64": {
-        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.1/anna-sentinel-linux-aarch64.tar.gz",
+        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.2/anna-sentinel-linux-aarch64.tar.gz",
         "entrypoint": "bin/anna-sentinel",
         "format": "tar.gz"
       },
       "darwin-arm64": {
-        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.1/anna-sentinel-darwin-arm64.tar.gz",
+        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.2/anna-sentinel-darwin-arm64.tar.gz",
         "entrypoint": "bin/anna-sentinel",
         "format": "tar.gz"
       },
       "darwin-x86_64": {
-        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.1/anna-sentinel-darwin-x86_64.tar.gz",
+        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.2/anna-sentinel-darwin-x86_64.tar.gz",
         "entrypoint": "bin/anna-sentinel",
         "format": "tar.gz"
       },
       "windows-x86_64": {
-        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.1/anna-sentinel-windows-x86_64.zip",
+        "url": "https://github.com/manderson240/anna-sentinel-mcp-app/releases/download/v1.2.2/anna-sentinel-windows-x86_64.zip",
         "entrypoint": "bin/anna-sentinel.exe",
         "format": "zip"
       }

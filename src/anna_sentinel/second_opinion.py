@@ -1,5 +1,8 @@
 """Layer 2: an AI second opinion through Anna sampling. It can only RAISE a verdict, never lower one.
 
+It is off by default, so the default check spends 0 Energy. It runs only when the user asks for it on that call.
+One call per check, never retried, and a circuit breaker pauses it after repeated failures.
+
 Protocol: https://anna.partners/developers/tools/executa-sampling (reverse JSON-RPC `sampling/createMessage`).
 The pasted text goes to the user's own Anna model as quoted data, so instructions hidden in it can at worst
 cause a false alarm. Every failure leaves the Layer 1 verdict standing.
@@ -9,12 +12,42 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable
 from typing import Any
 
 Sampler = Callable[[dict[str, Any]], dict[str, Any]]  # takes sampling/createMessage params, returns the result object
 
 VERDICTS = ("LOOKS OK", "RISKY", "DANGEROUS")
+ENERGY_ESTIMATE = "up to 5 Energy"  # one short call: at most about 1,600 tokens in and 120 out
+TIME_ESTIMATE = "up to 15 seconds"
+BREAKER_FAILURES = 2  # consecutive failed calls that open the breaker
+BREAKER_COOLDOWN_S = 600.0
+
+
+class Breaker:
+    """Opens after BREAKER_FAILURES failed calls in a row and stays open for BREAKER_COOLDOWN_S. While it is open no
+    model call is made, so a host that keeps timing out cannot drain a balance one check after another."""
+
+    def __init__(self, failures: int = BREAKER_FAILURES, cooldown_s: float = BREAKER_COOLDOWN_S, clock: Callable[[], float] = time.monotonic) -> None:
+        self.failures, self.cooldown_s, self.clock = failures, cooldown_s, clock
+        self.reset()
+
+    def reset(self) -> None:
+        self.streak = 0
+        self.open_until = 0.0
+
+    def is_open(self) -> bool:
+        return self.clock() < self.open_until
+
+    def record(self, ok: bool) -> None:
+        self.streak = 0 if ok else self.streak + 1
+        if self.streak >= self.failures:
+            self.open_until = self.clock() + self.cooldown_s
+            self.streak = 0
+
+
+BREAKER = Breaker()
 MAX_SENT = 6000
 MAX_TOKENS = 120
 SYSTEM_PROMPT = (
@@ -91,8 +124,12 @@ def parse_reply(result: object) -> tuple[str, str] | None:
     return verdict.strip().upper(), clean_reason(data.get("reason"))
 
 
-def ask(sampler: Sampler, text: str, invoke_id: str, flagged: tuple[str, ...] | list[str] = ()) -> tuple[str, str] | None:
+def ask(sampler: Sampler, text: str, invoke_id: str, flagged: tuple[str, ...] | list[str] = (),
+        breaker: Breaker = BREAKER) -> tuple[str, str] | None:
+    """Exactly one call, no retry. The caller checks `breaker.is_open()` first."""
     try:
-        return parse_reply(sampler(build_params(text, invoke_id, flagged)))
+        got = parse_reply(sampler(build_params(text, invoke_id, flagged)))
     except Exception:  # noqa: BLE001  any failure, timeout or refusal means Layer 1 stands
-        return None
+        got = None
+    breaker.record(got is not None)
+    return got

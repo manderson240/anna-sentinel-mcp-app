@@ -159,6 +159,8 @@ def test_mcp_and_executa_expose_the_same_tools_and_arguments() -> None:
     assert len(mcp) == 5
     # The MCP server still accepts use_model. The Anna-facing Executa does not offer it.
     mcp["verify_claims"] = (mcp["verify_claims"][0] - {"use_model"}, mcp["verify_claims"][1])
+    # The opt-in AI second opinion needs Anna sampling, which only the Executa has, so plain MCP does not list it.
+    executa["check_before_you_run"] = (executa["check_before_you_run"][0] - {"ai_second_opinion"}, executa["check_before_you_run"][1])
     assert executa == mcp
 
 

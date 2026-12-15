@@ -10,7 +10,7 @@ from typing import Any
 from anna_sentinel.shell_rules import LINE_CAP, RULES, Rule, check_shell, official_spoofed, logical_lines, strip_comment, long_line_finding as _long_line_finding
 from anna_sentinel.py_check import python_findings
 from anna_sentinel.py_signals import python_signals
-from anna_sentinel.second_opinion import Sampler, ask
+from anna_sentinel.second_opinion import BREAKER, ENERGY_ESTIMATE, TIME_ESTIMATE, Sampler, ask
 from anna_sentinel.signals import analyze, normalize
 from anna_sentinel import safelist
 
@@ -164,32 +164,49 @@ def _merge(rule_findings: list[dict], signal_findings: list[dict]) -> list[dict]
 
 
 _RAISED_TO = {"RISKY": "risky", "DANGEROUS": "danger"}
+_ASK_HOW = f"To have your Anna model read it too, ask for an AI second opinion on this check. Estimated cost: {ENERGY_ESTIMATE}, {TIME_ESTIMATE}."
 _OPINION_NOTE = {
-    "unavailable": "not used. This app host did not offer it, so the automatic check above stands.",
+    "off": "off, so this check used 0 Energy. " + _ASK_HOW,
+    "off-dangerous": "off, so this check used 0 Energy. It is not needed here: the automatic check already says DANGEROUS, and the AI is only ever asked to raise a verdict.",
+    "unavailable": "you asked for it, but this app host did not offer it, so nothing was spent and the automatic check above stands.",
+    "paused": "you asked for it, but the last AI calls failed, so it is paused for a few minutes and nothing was spent. The automatic check above stands.",
     "not needed": "not used. The automatic check already says DANGEROUS, and the AI is only ever asked to raise a verdict, never to lower one.",
-    "failed": "not used. The AI did not answer in time or its answer was unusable, so the automatic check above stands.",
-    "agreed": "used. The AI did not find anything more, so the automatic check above stands.",
+    "failed": f"tried once (estimated cost: {ENERGY_ESTIMATE}). The AI did not answer in time or its answer was unusable, so the automatic check above stands. It is not retried.",
+    "agreed": f"used (estimated cost: {ENERGY_ESTIMATE}). The AI did not find anything more, so the automatic check above stands.",
 }
 
 
-def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id: str, flagged: list[str] | None = None) -> tuple[dict, dict | None]:
-    """Returns the second_opinion record and, when the AI raised the verdict, one extra finding."""
+def _opinion(status: str, used: bool = False) -> dict:
+    return {"used": used, "raised": False, "status": status, "note": _OPINION_NOTE[status]}
+
+
+def _second_opinion(text: str, verdict: str, sampler: Sampler | None, invoke_id: str, flagged: list[str] | None = None,
+                    requested: bool = False) -> tuple[dict, dict | None]:
+    """Returns the second_opinion record and, when the AI raised the verdict, one extra finding.
+    The sampler is called only when the user asked for it on this call (`requested`). Off is the default: 0 Energy."""
+    if not requested:
+        record = _opinion("off")
+        if verdict == "DANGEROUS":
+            record["note"] = _OPINION_NOTE["off-dangerous"]
+        return record, None
     if verdict == "DANGEROUS":
-        return {"used": False, "raised": False, "status": "not needed", "note": _OPINION_NOTE["not needed"]}, None
+        return _opinion("not needed"), None
     if sampler is None:
-        return {"used": False, "raised": False, "status": "unavailable", "note": _OPINION_NOTE["unavailable"]}, None
+        return _opinion("unavailable"), None
+    if BREAKER.is_open():
+        return _opinion("paused"), None
     got = ask(sampler, text, invoke_id, flagged or [])
     if got is None:
-        return {"used": False, "raised": False, "status": "failed", "note": _OPINION_NOTE["failed"]}, None
+        return _opinion("failed", used=True), None
     ai, reason = got
     order = ("LOOKS OK", "RISKY", "DANGEROUS")
     if order.index(ai) <= order.index(verdict):
-        return {"used": True, "raised": False, "status": "agreed", "note": _OPINION_NOTE["agreed"]}, None
+        return _opinion("agreed", used=True), None
     why = reason or "The AI judged it more risky than the automatic check did."
     finding = {"rule": "ai-second-opinion", "severity": _RAISED_TO[ai], "line": 1, "text": (text.strip().split("\n", 1)[0])[:LINE_SHOWN],
                "why": why if why.endswith((".", "!", "?")) else why + ".",
                "safer": "Do not run it until someone you trust has read it."}
-    note = f"used. The AI raised the verdict to {ai}. Its reason: {finding['why']}"
+    note = f"used (estimated cost: {ENERGY_ESTIMATE}). The AI raised the verdict to {ai}. Its reason: {finding['why']}"
     return {"used": True, "raised": True, "status": "raised", "to": ai, "reason": finding["why"], "note": note}, finding
 
 
@@ -219,9 +236,11 @@ def _written_script_findings(text: str, nested: int) -> list[dict]:
 
 def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals: bool = True,
                          disabled: frozenset[str] = frozenset(), sampler: Sampler | None = None,
-                         invoke_id: str = "", allowlist: bool = True, _nested: int = 0) -> dict[str, Any]:
-    """Layer 1 runs offline. `signals=False` runs the rule table alone and `disabled` switches capabilities off (tests).
-    Layer 2 runs only when a `sampler` is given and Layer 1 said LOOKS OK or RISKY. It can only raise the verdict."""
+                         invoke_id: str = "", allowlist: bool = True, ai_second_opinion: bool = False,
+                         _nested: int = 0) -> dict[str, Any]:
+    """Layer 1 runs offline and spends 0 Energy. `signals=False` runs the rule table alone and `disabled` switches
+    capabilities off (tests). Layer 2 runs only when the user asked for it (`ai_second_opinion=True`), a `sampler` is
+    given and Layer 1 said LOOKS OK or RISKY. It can only raise the verdict."""
     text = clean(str(text))
     too_long = len(text) > MAX_CHARS
     text = text[:MAX_CHARS]
@@ -266,7 +285,7 @@ def check_before_you_run(text: str, rules: tuple[Rule, ...] = RULES, *, signals:
                          "why": f"I only read the first {MAX_CHARS} characters, so the rest is unchecked.",
                          "safer": "Paste a shorter piece, or read the whole thing yourself first."})
     verdict = _verdict(findings)
-    opinion, extra = _second_opinion(text, verdict, sampler, invoke_id, [f["text"] for f in findings])
+    opinion, extra = _second_opinion(text, verdict, sampler, invoke_id, [f["text"] for f in findings], ai_second_opinion is True)
     if extra:
         findings.append(extra)
         verdict = _verdict(findings)

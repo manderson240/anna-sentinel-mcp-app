@@ -13,7 +13,7 @@ from typing import Any
 
 from anna_sentinel.a2ui_renderer import render_sentinel_surface
 from anna_sentinel.checker import check_before_you_run
-from anna_sentinel.second_opinion import Sampler
+from anna_sentinel.second_opinion import ENERGY_ESTIMATE, TIME_ESTIMATE, Sampler
 from anna_sentinel.mock_hub import generate_attestation_receipt, using_default_key, verify_attestation_receipt
 from anna_sentinel.sentinel_server import _run_claim_check
 from anna_sentinel.verifier_ast import audit_source
@@ -22,15 +22,16 @@ from anna_sentinel.verifier_ast import audit_source
 EXECUTA_MANIFEST: dict[str, Any] = {
     "name": "anna-sentinel",
     "display_name": "Anna Sentinel",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "description": "Paste a command or script before you run it. Get one plain verdict: DANGEROUS, RISKY or LOOKS OK, with the flagged line, why, and a safer way. Also audits Python and checks claims against a source text.",
     "author": "Mike Anderson",
     "tools": [
         {
             "name": "check_before_you_run",
-            "description": "Check a pasted terminal command or script (bash, zsh, PowerShell or Python) before the user runs it. Returns DANGEROUS, RISKY or LOOKS OK with the flagged lines, why, and a safer alternative. Rule and capability check that can miss things. When Anna sampling is available it may also ask your Anna model for a second opinion that can only raise the verdict.",
+            "description": "Check a pasted terminal command or script (bash, zsh, PowerShell or Python) before the user runs it. Returns DANGEROUS, RISKY or LOOKS OK with the flagged lines, why, and a safer alternative. Rule and capability check that can miss things. The default check uses no AI model and costs 0 Energy. Only if the user explicitly asks for an AI second opinion on this check, set ai_second_opinion to true: it asks the user's Anna model once, can only raise the verdict, and has an estimated cost of " + ENERGY_ESTIMATE + ".",
             "parameters": [
-                {"name": "text", "type": "string", "description": "The command or script exactly as pasted", "required": True}
+                {"name": "text", "type": "string", "description": "The command or script exactly as pasted", "required": True},
+                {"name": "ai_second_opinion", "type": "boolean", "description": "Opt in, off by default. Set to true only when the user explicitly asked for an AI second opinion on this check. Estimated cost: " + ENERGY_ESTIMATE + ", " + TIME_ESTIMATE + ". Leave it out otherwise (0 Energy).", "required": False},
             ],
         },
         {
@@ -71,13 +72,19 @@ EXECUTA_MANIFEST: dict[str, Any] = {
 }
 
 
+def opted_in(value: Any) -> bool:
+    """Only an explicit yes turns the AI second opinion on. Anything else, a missing value included, means off."""
+    return value is True or (isinstance(value, str) and value.strip().lower() in ("true", "yes", "on"))
+
+
 def invoke_tool(tool: str, arguments: dict[str, Any], sampler: Sampler | None = None, invoke_id: str = "") -> dict[str, Any]:
     """Execute one Anna Executa tool call."""
     if tool == "check_before_you_run":
         text = str(arguments.get("text", ""))
         if not text.strip():
             return {"success": False, "error": "Paste the command or script to check in the text argument."}
-        result = check_before_you_run(text, sampler=sampler, invoke_id=invoke_id)
+        wants = opted_in(arguments.get("ai_second_opinion"))
+        result = check_before_you_run(text, sampler=sampler if wants else None, invoke_id=invoke_id, ai_second_opinion=wants)
         return {"success": True, "data": result}
 
     if tool == "audit_code":
@@ -105,7 +112,7 @@ def invoke_tool(tool: str, arguments: dict[str, Any], sampler: Sampler | None = 
     raise ValueError(f"unknown tool: {tool}")
 
 
-SAMPLING_TIMEOUT_S = 20.0
+SAMPLING_TIMEOUT_S = 15.0  # matches TIME_ESTIMATE on the card
 
 
 def handle_executa_request(req: dict[str, Any], state: dict[str, Any] | None = None,
