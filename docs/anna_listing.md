@@ -31,4 +31,4 @@ It scores what the text can do, so it can miss things. LOOKS OK means every comm
 
 ## Version
 
-Version 1.2.0 (cut, in review). Changelog text: New plain verdict tool for pasted terminal commands and scripts, with the flagged line, why and a safer way. The Ollama option is no longer offered. Receipts now say when the public default key signed them.
+Version 1.2.1 (maintenance release on 1.2.0). Changelog text: Version and help flags and read-only system queries are now on the known-safe list, so fewer ordinary commands come back RISKY. A cd out of the project and a script that is written and then run are now flagged. A bad message from the host now gets an error reply and the session keeps running.
