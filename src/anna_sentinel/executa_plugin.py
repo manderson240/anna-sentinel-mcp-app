@@ -74,7 +74,7 @@ EXECUTA_MANIFEST: dict[str, Any] = {
 
 def opted_in(value: Any) -> bool:
     """Only an explicit yes turns the AI second opinion on. Anything else, a missing value included, means off."""
-    return value is True or (isinstance(value, str) and value.strip().lower() in ("true", "yes", "on"))
+    return value is True or (isinstance(value, str) and value.strip().lower() == "true")
 
 
 def invoke_tool(tool: str, arguments: dict[str, Any], sampler: Sampler | None = None, invoke_id: str = "") -> dict[str, Any]:

@@ -100,7 +100,7 @@ def test_tier0_default_path_never_calls_the_model_and_stays_under_3_seconds() ->
 
 
 @pytest.mark.parametrize(
-    "value", [None, False, "false", "no", "", 0, 1, "maybe", {}, [True]]
+    "value", [None, False, "false", "no", "yes", "on", "", 0, 1, "maybe", {}, [True]]
 )
 def test_anything_short_of_an_explicit_yes_is_off(value: object) -> None:
     state: dict = {}
@@ -112,7 +112,7 @@ def test_anything_short_of_an_explicit_yes_is_off(value: object) -> None:
     assert not opted_in(value)
 
 
-@pytest.mark.parametrize("value", [True, "true", "yes", "on", " TRUE "])
+@pytest.mark.parametrize("value", [True, "true", " TRUE "])
 def test_an_explicit_yes_turns_it_on_for_that_call_only(value: object) -> None:
     state: dict = {}
     handle_executa_request(V2_INIT, state)
