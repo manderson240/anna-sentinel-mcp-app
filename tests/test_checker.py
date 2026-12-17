@@ -274,7 +274,9 @@ def test_manifest_exposes_the_new_tool_first_and_hides_use_model() -> None:
     manifest = json.loads((ROOT / "executas" / "anna-sentinel" / "manifest.json").read_text())
     tools = {t["name"]: t for t in manifest["tools"]}
     assert manifest["tools"][0]["name"] == "check_before_you_run"
-    assert [p["name"] for p in tools["check_before_you_run"]["parameters"]] == ["text"]
+    params = tools["check_before_you_run"]["parameters"]
+    assert [p["name"] for p in params] == ["text", "ai_second_opinion"]
+    assert params[1]["required"] is False  # the AI second opinion is opt-in, off by default
     assert "use_model" not in {p["name"] for p in tools["verify_claims"]["parameters"]}
 
 
